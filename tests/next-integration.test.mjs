@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { dirname, join, resolve } from 'node:path'
 import * as betterAsk from '../lib/index.js'
+import { unpublishedSession } from './session-fixture.mjs'
 
 const hostRoot = process.env.DSH_PACKAGE_ROOT
 const hostRequire = createRequire(hostRoot ? resolve(hostRoot, 'package.json') : import.meta.url)
@@ -15,6 +16,7 @@ async function runtime(t) {
   const { Context } = await load('@deepseek-ai/cordis')
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
+  const session = await unpublishedSession(ctx, load, 'ask-next')
   for (const name of ['dsh-session-projection', 'dsh-agent', 'dsh-system-prompt', 'dsh-tools', 'dsh-user-questions']) {
     const mod = await load('@deepseek-ai/' + name)
     await ctx.plugin(mod.default)
@@ -26,8 +28,7 @@ async function runtime(t) {
   // Invoke through a real Cordis fiber while preserving the live config object.
   await ctx.plugin({ inject: betterAsk.inject, apply: inner => betterAsk.apply(inner, config) })
   const { createScope } = await load('@deepseek-ai/dsh-scope')
-  const { Session } = await load('@deepseek-ai/dsh-session')
-  const agent = { id: 'ask-next', session: new Session('ask-next'), inject: () => {}, steer: () => {} }
+  const agent = { id: 'ask-next', session, inject: () => {}, steer: () => {} }
   const scope = createScope(ctx, agent)
   agent.ctx = scope.ctx
   const created = Promise.withResolvers()

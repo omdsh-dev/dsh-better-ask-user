@@ -10,6 +10,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 import * as betterAsk from '../lib/index.js'
+import { unpublishedSession } from './session-fixture.mjs'
 
 const hostRoot = process.env.DSH_PACKAGE_ROOT
 const hostRequire = createRequire(hostRoot ? resolve(hostRoot, 'package.json') : import.meta.url)
@@ -19,6 +20,7 @@ test('a PTC root binds the better shadow instead of the hidden official row', { 
   const { Context } = await load('@deepseek-ai/cordis')
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
+  const session = await unpublishedSession(ctx, load, 'ask-ptc-shadow')
   for (const name of ['dsh-session-projection', 'dsh-agent', 'dsh-system-prompt', 'dsh-tools', 'dsh-user-questions']) {
     await ctx.plugin((await load('@deepseek-ai/' + name)).default)
   }
@@ -28,8 +30,7 @@ test('a PTC root binds the better shadow instead of the hidden official row', { 
   await ctx.plugin({ inject: betterAsk.inject, apply: inner => betterAsk.apply(inner, config) })
 
   const { createScope } = await load('@deepseek-ai/dsh-scope')
-  const { Session } = await load('@deepseek-ai/dsh-session')
-  const agent = { id: 'ask-ptc-shadow', session: new Session('ask-ptc-shadow') }
+  const agent = { id: 'ask-ptc-shadow', session }
   const scope = createScope(ctx, agent)
   agent.ctx = scope.ctx
   t.after(() => scope.dispose())

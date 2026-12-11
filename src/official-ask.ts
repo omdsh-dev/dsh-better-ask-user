@@ -2,7 +2,7 @@
  * Vendored official `ask_user_question` definition for compositions whose root
  * hides it from name lookups.
  *
- * DSH 0.2.3-alpha.3 resolves `ctx.tools.get()` through the scope's selected
+ * DSH 0.3.0-alpha.1 resolves `ctx.tools.get()` through the scope's selected
  * root; a PTC root only answers `run_code`, so the official ask tool row cannot
  * be read there even though programs still bind it. This copy keeps the
  * model-facing schema and description that the native composition clones, so
