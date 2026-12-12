@@ -26,4 +26,10 @@ jobs:
       - name: Test
         run: npm test
       - name: Publish
-        run: npm publish --provenance --access public --tag alpha
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          case "$version" in
+            *-*) tag=alpha ;;
+            *) tag=latest ;;
+          esac
+          npm publish --provenance --access public --tag "$tag"

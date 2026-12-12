@@ -37,7 +37,7 @@ export function QuestionReplyBubble({ data, t }: { data: QuestionReplyData; t: P
   const copyText = replyClipboardText(data, t)
   const detailsId = useId()
   const [copyState, setCopyState] = useState<'idle' | 'copying' | 'copied' | 'error'>('idle')
-  const copyTimer = useRef<ReturnType<typeof setTimeout>>()
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => { window.clearTimeout(copyTimer.current) }, [])
   const onCopy = useCallback(async () => {
     if (copyState === 'copying' || copyState === 'copied') return
