@@ -1,18 +1,43 @@
-/** ask_user_question scope shadow: official contract plus the plugin-managed wait. */
+/** ask_user_question scope shadow: official contract plus the plugin-managed wait and optional visual HTML prototypes. */
 import { ToolArgsError, validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import { TIMED_WAIT_PARAMETER } from '@deepseek-ai/dsh-user-questions'
 import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { JsonSchemaNode, ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
-import type { AskUserQuestionAnswer, AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
+import type { AskUserQuestionAnswer, AskUserQuestionItem, AskUserQuestionOption, AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
 import type { AskConfig } from './config.js'
 import { buildDefaultAnswer } from './default-answer.js'
 import type { ModelQuestion } from './default-answer.js'
+import {
+  hasAnyVisualPath,
+  isVisualLayout,
+  resolveSessionCwd,
+  resolveVisualFile,
+  VISUAL_LAYOUTS,
+  type ResolveVisualOptions,
+} from './visual.js'
+import {
+  enhanceDescriptionForVisualMode,
+  getScopedVisualMode,
+  VISUAL_REQUIRED_ERROR_MESSAGE,
+  type VisualModeReader,
+} from './visual-mode.js'
 
 /** Model-visible notice for the native pending result. */
 export const PENDING_QUESTION_NOTICE = 'No answer batch arrived before the timeout. This is pending, not a skipped answer. Continue useful independent work. The user can still answer; their reply will be a user message identified as answer_to_pending_question with this callId and the original questions. Do not treat this as permission.'
 
 /** Model-visible warning for a host auto-selected default batch. */
 export const AUTO_SELECTED_WARNING = 'These answers were auto-selected by the host timeout behavior, not submitted by the user. Do not treat them as user confirmation.'
+
+/** Optional extra controls for `createBetterAskTool`. */
+export interface CreateBetterAskToolOptions {
+  /** Agent this tool definition is being registered for (used to tailor description when visual mode is active). */
+  agent?: Agent
+  /** Live visual-mode registry reader. */
+  visualMode?: VisualModeReader
+  /** Optional overrides for visual file resolution (primarily for tests). */
+  visualOptions?: Omit<ResolveVisualOptions, 'cwd'>
+}
 
 function questionRequest(questions: ModelQuestion[], exec: ToolRunContext): AskUserQuestionRequest {
   return {
@@ -26,6 +51,57 @@ function questionRequest(questions: ModelQuestion[], exec: ToolRunContext): AskU
       } : {}),
       ...(question.multi_select !== undefined ? { multiSelect: question.multi_select } : {}),
     })),
+    ...(exec.agent !== undefined ? { agent: exec.agent } : {}),
+    signal: exec.signal,
+  }
+}
+
+async function visualQuestionRequest(
+  ctx: Context,
+  questions: ModelQuestion[],
+  exec: ToolRunContext,
+  visualOptions?: Omit<ResolveVisualOptions, 'cwd'>,
+): Promise<AskUserQuestionRequest> {
+  const cwd = resolveSessionCwd(ctx, exec.agent)
+  const resolveOpts: ResolveVisualOptions = { ...visualOptions, cwd }
+
+  const resolvedQuestions: AskUserQuestionItem[] = await Promise.all(
+    questions.map(async (question): Promise<AskUserQuestionItem> => {
+      const [questionVisual, resolvedOptions] = await Promise.all([
+        typeof question.visualPath === 'string' && question.visualPath.trim() !== ''
+          ? resolveVisualFile(question.visualPath, resolveOpts)
+          : Promise.resolve(undefined),
+        question.options === undefined
+          ? Promise.resolve(undefined)
+          : Promise.all(question.options.map(async (option): Promise<AskUserQuestionOption> => {
+            const optionVisual = typeof option.visualPath === 'string' && option.visualPath.trim() !== ''
+              ? await resolveVisualFile(option.visualPath, resolveOpts)
+              : undefined
+            return {
+              label: option.label,
+              ...(option.description !== undefined ? { description: option.description } : {}),
+              ...(option.visualPath !== undefined ? { visualPath: option.visualPath } : {}),
+              ...(optionVisual !== undefined ? { visual: optionVisual } : {}),
+            }
+          })),
+      ])
+
+      return {
+        id: question.id,
+        question: question.question,
+        ...(question.header !== undefined ? { header: question.header } : {}),
+        ...(question.detail !== undefined ? { detail: question.detail } : {}),
+        ...(resolvedOptions !== undefined ? { options: resolvedOptions } : {}),
+        ...(question.multi_select !== undefined ? { multiSelect: question.multi_select } : {}),
+        ...(question.visualPath !== undefined ? { visualPath: question.visualPath } : {}),
+        ...(isVisualLayout(question.visualLayout) ? { visualLayout: question.visualLayout } : {}),
+        ...(questionVisual !== undefined ? { visual: questionVisual } : {}),
+      }
+    }),
+  )
+
+  return {
+    questions: resolvedQuestions,
     ...(exec.agent !== undefined ? { agent: exec.agent } : {}),
     signal: exec.signal,
   }
@@ -50,7 +126,7 @@ function answerResult(result: AskUserQuestionAnswer & { autoSelected?: boolean }
   }
 }
 
-/** Add detail and the next host marker used to replay pending questions. */
+/** Add detail, optional visual HTML prototype fields, and the next host marker used to replay pending questions. */
 function parametersWithDetail(parameters: ToolDefinition['parameters']) {
   if (parameters === undefined) return parameters
   const next = structuredClone(parameters) as JsonSchemaNode & typeof parameters
@@ -60,10 +136,38 @@ function parametersWithDetail(parameters: ToolDefinition['parameters']) {
     description: 'Host continuation marker; omit. The plugin setting, not this argument, controls foreground wait duration.',
   }
   const properties = next?.properties?.questions?.items?.properties
-  if (properties !== undefined && properties.detail === undefined) {
-    properties.detail = {
-      type: 'string',
-      description: 'Optional longer detail or context rendered as sanitized markdown below the question.',
+  if (properties !== undefined) {
+    if (properties.detail === undefined) {
+      properties.detail = {
+        type: 'string',
+        description: 'Optional longer detail or context rendered as sanitized markdown below the question.',
+      }
+    }
+    if (properties.visualPath === undefined) {
+      properties.visualPath = {
+        type: 'string',
+        description: 'Optional path to a local .html/.htm prototype file (relative to session cwd or absolute within cwd / ~/.dsh/app-center/) rendered alongside the question.',
+      }
+    }
+    if (properties.visualLayout === undefined) {
+      properties.visualLayout = {
+        type: 'string',
+        enum: [...VISUAL_LAYOUTS],
+        description: 'Optional layout for visual HTML prototypes: "grid" (option cards), "split" (question preview + options), or "tabs" (tabbed prototypes).',
+      }
+    }
+    if (properties.allowTextOnly === undefined) {
+      properties.allowTextOnly = {
+        type: 'boolean',
+        description: 'Only relevant when visual Q&A mode is enforced on the session: set true to explicitly allow a text-only question without visualPath.',
+      }
+    }
+    const optionProperties = properties.options?.items?.properties
+    if (optionProperties !== undefined && optionProperties.visualPath === undefined) {
+      optionProperties.visualPath = {
+        type: 'string',
+        description: 'Optional path to a local .html/.htm prototype file illustrating this option.',
+      }
     }
   }
   return next
@@ -119,11 +223,22 @@ function outputWithPending(base: ToolDefinition) {
  * @param ctx - root host context with userQuestions and optional goals.
  * @param base - existing official ask_user_question definition.
  * @param readConfig - live config reader.
+ * @param options - optional per-agent visual mode reader and file resolution options.
  * @returns a ToolDefinition with the official contract and the plugin wait.
  */
-export function createBetterAskTool(ctx: Context, base: ToolDefinition, readConfig: () => AskConfig): ToolDefinition {
+export function createBetterAskTool(
+  ctx: Context,
+  base: ToolDefinition,
+  readConfig: () => AskConfig,
+  options?: CreateBetterAskToolOptions,
+): ToolDefinition {
   const output = outputWithPending(base)
   const parameters = parametersWithDetail(base.parameters)
+  const initialVisualMode = options?.visualMode?.getVisualMode(options.agent)
+    ?? getScopedVisualMode(ctx, options?.agent)
+  const description = initialVisualMode === undefined
+    ? base.description
+    : enhanceDescriptionForVisualMode(base.description, initialVisualMode)
 
   const execute = async (input: unknown, exec: ToolRunContext) => {
     const violations = validateJsonSchemaValue(parameters, input, '')
@@ -131,6 +246,14 @@ export function createBetterAskTool(ctx: Context, base: ToolDefinition, readConf
     // The official input schema has validated this model-facing question shape.
     const args = input as { questions: ModelQuestion[] }
     validateQuestionIds(args.questions)
+
+    const targetAgent = exec.agent ?? options?.agent
+    const visualMode = options?.visualMode?.getVisualMode(targetAgent)
+      ?? getScopedVisualMode(ctx, targetAgent)
+    const hasVisual = hasAnyVisualPath(args.questions)
+    if (visualMode !== undefined && !hasVisual && !args.questions.every(question => question.allowTextOnly === true)) {
+      throw new Error(VISUAL_REQUIRED_ERROR_MESSAGE)
+    }
 
     const userQuestions = ctx.get('userQuestions')
     if (userQuestions === undefined) throw new Error('ask_user_question requires the userQuestions service')
@@ -140,12 +263,16 @@ export function createBetterAskTool(ctx: Context, base: ToolDefinition, readConf
     const goalActive = goal?.phase === 'active' && goal.activation === 'armed'
     const mode = goalActive ? config.goalTimeoutBehavior : config.timeoutBehavior
     const seconds = config.questionTimeoutSeconds
-    const questions = questionRequest(args.questions, exec)
-    const defaultAnswer = mode === 'default' && seconds !== -1
+    const questions = hasVisual
+      ? await visualQuestionRequest(ctx, args.questions, exec, options?.visualOptions)
+      : questionRequest(args.questions, exec)
+    const defaultAnswer = mode === 'default' && seconds !== -1 && !hasVisual
       ? answerResult(buildDefaultAnswer(args.questions))
       : undefined
 
-    if (seconds === -1) {
+    // Visual prototype review always runs blocking so the HTML payload is never
+    // dropped by a post-timeout continued projection while the user inspects prototypes.
+    if (seconds === -1 || hasVisual) {
       const result = await userQuestions.ask({ ...questions, wait: { callId: exec.callId } })
       return answerResult(result)
     }
@@ -169,5 +296,5 @@ export function createBetterAskTool(ctx: Context, base: ToolDefinition, readConf
     return answerResult(result)
   }
 
-  return { ...base, parameters, output, execute }
+  return { ...base, description, parameters, output, execute }
 }

@@ -1,4 +1,4 @@
-/** dsh-better-ask-user host row: ask_user_question shadow, settings, PTC exemption. */
+/** dsh-better-ask-user host row: ask_user_question shadow, settings, visual Q&A mode, PTC exemption. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolRegistryUnavailableError } from '@deepseek-ai/dsh-tools'
@@ -8,15 +8,43 @@ import { createBetterAskTool } from './ask-tool.js'
 import { officialAskBase } from './official-ask.js'
 import { mountPtcExemption } from './ptc.js'
 import { mountLegacyMigration, mountSettings } from './settings.js'
+import { mountVisualHttpRoute, resolveVisualFile, MAX_VISUAL_HTML_BYTES, VISUAL_HTTP_ROUTE } from './visual.js'
+import {
+  VisualModeRegistry,
+  visualModePlugin,
+  markScopeVisualRequired,
+  VISUAL_MODE_DESCRIPTION_APPEND,
+  VISUAL_REQUIRED_ERROR_MESSAGE,
+} from './visual-mode.js'
 
-export { Config }
+export {
+  Config,
+  visualModePlugin,
+  markScopeVisualRequired,
+  resolveVisualFile,
+  MAX_VISUAL_HTML_BYTES,
+  VISUAL_HTTP_ROUTE,
+  VISUAL_MODE_DESCRIPTION_APPEND,
+  VISUAL_REQUIRED_ERROR_MESSAGE,
+}
+export type { ResolvedVisual, ResolveVisualOptions, VisualLayout } from './visual.js'
+export type { BetterAskUserService, VisualModeOptions } from './visual-mode.js'
+
 export const name = 'dsh-better-ask-user'
 export const inject = ['agents', 'tools', 'userQuestions']
 
 interface AgentState {
   agent: Agent
   actor: Context
+  base: ToolDefinition | undefined
+  visualSignature: string | undefined
   askDispose: (() => void) | undefined
+}
+
+function visualModeSignature(registry: VisualModeRegistry, agent: Agent): string | undefined {
+  const mode = registry.getVisualMode(agent)
+  if (mode === undefined) return undefined
+  return JSON.stringify(mode)
 }
 
 export function apply(ctx: Context, config: unknown = {}) {
@@ -24,6 +52,12 @@ export function apply(ctx: Context, config: unknown = {}) {
   mountSettings(ctx)
   mountLegacyMigration(ctx)
   mountPtcExemption(ctx)
+  mountVisualHttpRoute(ctx)
+
+  const visualMode = new VisualModeRegistry(ctx)
+  const disposeService = typeof (ctx as { reflect?: { provide?: unknown } }).reflect?.provide === 'function'
+    ? ctx.reflect.provide('betterAskUser', visualMode)
+    : undefined
 
   const states = new Map<Agent, AgentState>()
 
@@ -36,9 +70,9 @@ export function apply(ctx: Context, config: unknown = {}) {
    * Registering the shadow in the Agent scope then shadows that binding.
    */
   function resolveBase(tools: ToolsService, agent: Agent): ToolDefinition | undefined {
-    const read = (name: string): ToolDefinition | undefined => {
+    const read = (toolName: string): ToolDefinition | undefined => {
       try {
-        return tools.get(name, agent)
+        return tools.get(toolName, agent)
       } catch (error) {
         // No selected root (or one still loading) offers nothing to shadow.
         if (error instanceof ToolRegistryUnavailableError) return undefined
@@ -52,14 +86,38 @@ export function apply(ctx: Context, config: unknown = {}) {
 
   function register(state: AgentState) {
     const tools = state.actor.get('tools')!
-    const base = resolveBase(tools, state.agent)
+    const base = state.base ?? resolveBase(tools, state.agent)
     if (base === undefined) return
-    state.askDispose = tools.register(createBetterAskTool(ctx, base, readConfig))
+    state.base = base
+    state.visualSignature = visualModeSignature(visualMode, state.agent)
+    state.askDispose?.()
+    state.askDispose = tools.register(createBetterAskTool(ctx, base, readConfig, {
+      agent: state.agent,
+      visualMode,
+    }))
   }
+
+  function refreshVisualRegistrations() {
+    for (const state of states.values()) {
+      if (state.base === undefined) continue
+      const nextSignature = visualModeSignature(visualMode, state.agent)
+      if (nextSignature !== state.visualSignature) {
+        register(state)
+      }
+    }
+  }
+
+  const stopVisualWatch = visualMode.onChange(refreshVisualRegistrations)
 
   function setup(agent: Agent) {
     if (states.has(agent)) return states.get(agent)
-    const state: AgentState = { agent, actor: agent.ctx, askDispose: undefined }
+    const state: AgentState = {
+      agent,
+      actor: agent.ctx,
+      base: undefined,
+      visualSignature: undefined,
+      askDispose: undefined,
+    }
     states.set(agent, state)
     register(state)
     return state
@@ -78,6 +136,9 @@ export function apply(ctx: Context, config: unknown = {}) {
   })
   for (const agent of ctx.agents.list()) setup(agent)
   ctx.effect(() => () => {
+    stopVisualWatch()
+    disposeService?.()
+    visualMode.dispose()
     for (const state of states.values()) cleanup(state)
     states.clear()
   }, 'better-ask-user: per-agent controls')

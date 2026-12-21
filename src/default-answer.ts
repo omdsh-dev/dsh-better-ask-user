@@ -1,7 +1,18 @@
 /** Host-authored default answer for the configured timeout behavior. */
-import type { AskUserQuestionAnswer, AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions'
+import type { AskUserQuestionAnswer, AskUserQuestionItem, AskUserQuestionOption } from '@deepseek-ai/dsh-user-questions'
+import type { VisualLayout } from './visual.js'
 
-export type ModelQuestion = Omit<AskUserQuestionItem, 'multiSelect' | 'intent'> & { multi_select?: boolean }
+export type ModelOption = AskUserQuestionOption & {
+  visualPath?: string
+}
+
+export type ModelQuestion = Omit<AskUserQuestionItem, 'multiSelect' | 'intent' | 'options'> & {
+  options?: ModelOption[]
+  multi_select?: boolean
+  visualPath?: string
+  visualLayout?: VisualLayout
+  allowTextOnly?: boolean
+}
 export type DefaultQuestion = Pick<ModelQuestion, 'id' | 'options' | 'multi_select'>
 
 const RECOMMENDED_SUFFIX = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/i

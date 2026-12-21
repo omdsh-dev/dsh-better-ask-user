@@ -15,6 +15,7 @@ button.row:focus-visible { outline: 2px solid var(--cfg-accent); outline-offset:
 .icon { display: inline-flex; flex: none; color: var(--dsw-alias-label-tertiary); }
 .icon svg { width: 14px; height: 14px; }
 .summary { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visualBadge { display: inline-flex; align-items: center; flex: none; padding: 0 6px; height: 18px; border: 1px solid color-mix(in srgb, var(--cfg-accent) 40%, var(--cfg-line)); border-radius: 999px; background: color-mix(in srgb, var(--cfg-accent) 10%, transparent); color: var(--cfg-accent-text); font-size: 11px; line-height: 16px; }
 .open { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--cfg-muted); font-size: 12px; }
 .state { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
 .error { display: block; padding: 4px 8px 4px 30px; color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }

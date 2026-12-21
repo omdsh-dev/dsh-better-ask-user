@@ -89,7 +89,10 @@ export function mountLegacyMigration(ctx: Context) {
   ctx.inject(['settings'], (inner) => {
     const service = inner.settings ?? inner
     void migrateLegacyQuestionTimeout(service).catch((error) => {
-      inner.logger?.warn?.('better-ask-user: legacy question wait migration failed: ' + String(error))
+      const logger = typeof inner.get === 'function'
+        ? (inner.get('logger') as { warn?: (message: string) => void } | undefined)
+        : undefined
+      logger?.warn?.('better-ask-user: legacy question wait migration failed: ' + String(error))
     })
   })
 }

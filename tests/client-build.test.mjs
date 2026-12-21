@@ -137,7 +137,7 @@ test('css modules build: file-scoped names, no cross-file collisions, valid svg 
     if (hadDocument) globalThis.document = prevDocument
     else delete globalThis.document
   }
-  assert.equal(styleTags.length, 6, 'every css module injects its own style tag')
+  assert.equal(styleTags.length, 7, 'every css module injects its own style tag')
   const owners = new Map()
   for (const style of styleTags) {
     const css = style.textContent.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -149,7 +149,7 @@ test('css modules build: file-scoped names, no cross-file collisions, valid svg 
     }
   }
   const css = styleTags.map((tag) => tag.textContent).join('\n')
-  for (const scoped of ['QuestionComposer_card', 'PlanReviewPanel_card', 'AskHistoryRow_row', 'AskHistoryRow_state', 'QuestionReplyView_bubble', 'QuestionWaitBar_bar', 'settings_choices', 'settings_choice', 'settings_sectionLabel']) {
+  for (const scoped of ['QuestionComposer_card', 'VisualQuestionPanel_card', 'VisualQuestionPanel_optionCard', 'VisualQuestionPanel_modalDialog', 'PlanReviewPanel_card', 'AskHistoryRow_row', 'AskHistoryRow_state', 'QuestionReplyView_bubble', 'QuestionWaitBar_bar', 'settings_choices', 'settings_choice', 'settings_sectionLabel']) {
     assert.match(css, new RegExp('\\.' + scoped + '[ ,{]'), scoped + ' must be scoped per source file')
   }
   assert.doesNotMatch(css, /bau-/, 'no naive prefix rewriting may remain')

@@ -4,6 +4,7 @@ import { IconChevronRightOutlineRegular, IconQuestionOutlineRegular } from '@dee
 import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallViewProps, UserQuestionRecord } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions/types'
+import { countVisualPrototypes, isVisualLayout, type VisualQuestionItem } from './visual.ts'
 import css from './AskHistoryRow.module.css'
 
 type AskHistoryRowProps = ToolCallViewProps & PropsLocale<'question'> & InjectFace<{
@@ -39,10 +40,10 @@ function resultText(content: readonly unknown[]): string | undefined {
   return parts.length === 0 ? undefined : parts.join('\n')
 }
 
-function questionList(argsRaw: string): AskUserQuestionItem[] | undefined {
+function questionList(argsRaw: string): VisualQuestionItem[] | undefined {
   const parsed = parseJson(argsRaw)
   if (!isRecord(parsed) || !Array.isArray(parsed.questions) || parsed.questions.length === 0) return undefined
-  const questions: AskUserQuestionItem[] = []
+  const questions: VisualQuestionItem[] = []
   for (const candidate of parsed.questions) {
     if (!isRecord(candidate) || typeof candidate.id !== 'string' || typeof candidate.question !== 'string') return undefined
     questions.push({
@@ -50,12 +51,15 @@ function questionList(argsRaw: string): AskUserQuestionItem[] | undefined {
       question: candidate.question,
       ...(typeof candidate.header === 'string' ? { header: candidate.header } : {}),
       ...(typeof candidate.detail === 'string' ? { detail: candidate.detail } : {}),
+      ...(typeof candidate.visualPath === 'string' ? { visualPath: candidate.visualPath } : {}),
+      ...(isVisualLayout(candidate.visualLayout) ? { visualLayout: candidate.visualLayout } : {}),
       ...(Array.isArray(candidate.options)
         ? {
             options: candidate.options.flatMap(option => isRecord(option) && typeof option.label === 'string'
               ? [{
                   label: option.label,
                   ...(typeof option.description === 'string' ? { description: option.description } : {}),
+                  ...(typeof option.visualPath === 'string' ? { visualPath: option.visualPath } : {}),
                 }]
               : []),
           }
@@ -118,8 +122,9 @@ export function AskHistoryRow({
   // batch still shows the question and its "no answer recorded" state. The
   // review is read-only, so an interrupted call must never expose "Open".
   const record: UserQuestionRecord | undefined = questions !== undefined && phase === 'result'
-    ? { questions, answers }
+    ? { questions: questions as AskUserQuestionItem[], answers }
     : undefined
+  const visualCount = questions === undefined ? 0 : countVisualPrototypes(questions)
   // A live card is the truth; a terminal label belongs only to the settled view.
   // Before the client card arrives, keep the row honest: it is waiting for the
   // question UI rather than silently offering nothing.
@@ -155,6 +160,11 @@ export function AskHistoryRow({
     <>
       <span className={css.icon} aria-hidden="true"><IconQuestionOutlineRegular /></span>
       <span className={css.summary} title={summary}>{summary}</span>
+      {visualCount > 0 && (
+        <span className={css.visualBadge} data-visual-history-badge={String(visualCount)}>
+          {visualCount === 1 ? t('visual.badge') : t('visual.historyBadge', { count: String(visualCount) })}
+        </span>
+      )}
       {trailing}
     </>
   )

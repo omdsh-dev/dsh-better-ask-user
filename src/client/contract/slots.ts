@@ -1,4 +1,5 @@
 /** Question composer props and one pending Remote waterfall response. */
+import type { ComponentType } from 'react'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 // The client module declares the conversation.composer SlotMap entry required by PropsRuntime.
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
@@ -7,6 +8,7 @@ import type {
   AskUserQuestionAnswer, AskUserQuestionAnswerItem, AskUserQuestionItem, UserQuestionState,
 } from '@deepseek-ai/dsh-user-questions/types'
 import type { createQuestionDraftStore } from '../draft-store.ts'
+import { hasVisualQuestion, type VisualQuestionItem } from '../visual.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-session/client' {
   interface SessionPendingInteractionMap {
@@ -247,8 +249,6 @@ export class PendingQuestion {
   readonly key: string
   /** Agent/Session identity owning the request. */
   readonly sessionId: SessionId
-  /** The request's question list. */
-  readonly questions: readonly AskUserQuestionItem[]
   /** Tool call identity; absent for a blocking request that carried no `wait`. */
   readonly callId: ToolCallId | undefined
   /**
@@ -266,6 +266,7 @@ export class PendingQuestion {
    */
   readonly dismissal: 'hide' | 'cancel'
 
+  #questions: readonly AskUserQuestionItem[]
   #state: UserQuestionState = 'open'
   #waterfall: QuestionWaterfallChannel | undefined
   #rpc: QuestionRpcChannel | undefined
@@ -281,10 +282,20 @@ export class PendingQuestion {
   readonly #siblings: (() => readonly string[]) | undefined
   readonly #listeners = new Set<() => void>()
   #snapshot: QuestionCardSnapshot
-  readonly #requiresDecision: boolean
+  #requiresDecision: boolean
   #waitMs: number | undefined
   #timeoutMode: 'native' | 'default' = 'native'
   #defaultAnswer: QuestionAnswer | undefined
+
+  /** The request's question list (including any resolved visual prototype payloads). */
+  get questions(): readonly AskUserQuestionItem[] {
+    return this.#questions
+  }
+
+  /** Whether any question or option in this batch carries a visual HTML prototype. */
+  get hasVisual(): boolean {
+    return hasVisualQuestion(this.#questions as readonly VisualQuestionItem[])
+  }
 
   /**
    * @param sessionId - Agent/Session identity owning the request.
@@ -302,10 +313,11 @@ export class PendingQuestion {
     settings?: BetterAskConfig,
   ) {
     this.sessionId = sessionId
-    this.questions = questions
+    this.#questions = questions
     // Intent, not presentation narrowing: a multi-question plan review still needs a human decision.
     this.#requiresDecision = questions.some(question =>
       question.intent?.kind === 'plan-review' || question.intent?.kind === 'approval')
+      || hasVisualQuestion(questions as readonly VisualQuestionItem[])
     this.#waitMs = settings?.waitMs
     this.#timeoutMode = settings?.timeoutMode ?? 'native'
     this.#defaultAnswer = settings?.defaultAnswer
@@ -319,6 +331,14 @@ export class PendingQuestion {
       ? `question:${unnamedQuestionPrefix}:${String(nextQuestionKey)}`
       : PendingQuestion.keyOf(sessionId, callId)
     this.#snapshot = this.createSnapshot()
+  }
+
+  /** Merge richer question metadata (such as Host-resolved visual HTML payloads) onto an existing card. */
+  mergeQuestions(questions: readonly AskUserQuestionItem[]): void {
+    if (!hasVisualQuestion(questions as readonly VisualQuestionItem[])) return
+    this.#questions = questions
+    this.#requiresDecision = true
+    this.publish()
   }
 
   /**
@@ -634,6 +654,42 @@ export class PendingQuestion {
 /** Pending value returned by the composer-chain selector. */
 export type QuestionWait = PendingQuestion
 
+/** Props for the inline-embedded question panel exposed via `betterAskUserEmbed`. */
+export interface EmbeddedQuestionPanelProps {
+  sessionId: string
+  onLetAiDecide?: () => void
+  letAiDecideLabel?: string
+  letAiDecideMessage?: string
+}
+
+/** Client Cordis service letting host surfaces (such as App Center Creation Studio) embed live asks inline. */
+export interface BetterAskUserEmbedService {
+  /** Subscribe to any change in live pending question cards across sessions. */
+  subscribe(listener: () => void): () => void
+  /** Return the current active (non-review, open/continued) PendingQuestion for a sessionId, or null. */
+  getPending(sessionId: string): PendingQuestion | null
+  /** Ready-to-render React component embedding QuestionComposer/VisualQuestionPanel directly inline. */
+  EmbeddedQuestionPanel: ComponentType<EmbeddedQuestionPanelProps>
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    betterAskUserEmbed?: BetterAskUserEmbedService
+  }
+}
+
+/** Optional embedded-surface overrides passed to QuestionComposer / VisualQuestionPanel. */
+export interface EmbeddedComposerOverrides {
+  /** Remove composer chrome padding/max-height constraints when rendered inline inside another panel. */
+  embedded?: boolean
+  /** Callback fired after submitting the "Let AI decide" shortcut. */
+  onLetAiDecide?: () => void
+  /** Custom label for the "Let AI decide" footer button. */
+  letAiDecideLabel?: string
+  /** Custom message submitted when clicking "Let AI decide". */
+  letAiDecideMessage?: string
+}
+
 /**
  * Full component props: the framework runtime share (chain currency +
  * session/global standard kit) plus the chain `matched` share — the entry's
@@ -647,4 +703,5 @@ export type QuestionComposerProps =
   & PropsRenderSlots<'conversation.plan-review.actions'>
   & InjectFace<{ keyedHooks: { questionCard: (key: string) => PendingQuestion | undefined } }>
   & { matched: QuestionWait }
+  & EmbeddedComposerOverrides
   & PropsLocale<'question'>

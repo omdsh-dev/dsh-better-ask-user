@@ -13,6 +13,8 @@ import type { PendingQuestion } from './contract/slots.ts'
 import type { QuestionDraftAnswer, QuestionDraftProgress } from './draft-store.ts'
 import { PlanReviewPanel } from './PlanReviewPanel.tsx'
 import { QuestionWaitBar } from './QuestionWaitBar.tsx'
+import { hasVisualQuestion } from './visual.ts'
+import { VisualQuestionPanel } from './VisualQuestionPanel.tsx'
 import css from './QuestionComposer.module.css'
 
 /**
@@ -144,24 +146,69 @@ function AnswerField(props: AnswerFieldProps) {
 export function QuestionComposer(props: QuestionComposerProps) {
   const question = props.matched
   const review = useMemo(() => planReviewOf(question.questions), [question])
-  return review === undefined
-    ? (
-      <QuestionFlow
+  const visual = useMemo(() => review === undefined && hasVisualQuestion(question.questions), [question, review])
+  if (review !== undefined) {
+    return (
+      <PlanReviewPanel
+        key={question.key}
+        pending={question}
+        review={review}
+        t={props.t}
+        renderSlot={props.renderSlot}
+        useQuestionCard={props.useQuestionCard}
+      />
+    )
+  }
+  if (visual) {
+    return (
+      <VisualQuestionPanel
         key={question.key}
         pending={question}
         t={props.t}
         useStore={props.useStore}
         useQuestionCard={props.useQuestionCard}
         actions={props.actions}
+        embedded={props.embedded}
+        onLetAiDecide={props.onLetAiDecide}
+        letAiDecideLabel={props.letAiDecideLabel}
+        letAiDecideMessage={props.letAiDecideMessage}
       />
     )
-    : <PlanReviewPanel key={question.key} pending={question} review={review} t={props.t} renderSlot={props.renderSlot} useQuestionCard={props.useQuestionCard} />
+  }
+  return (
+    <QuestionFlow
+      key={question.key}
+      pending={question}
+      t={props.t}
+      useStore={props.useStore}
+      useQuestionCard={props.useQuestionCard}
+      actions={props.actions}
+      embedded={props.embedded}
+      onLetAiDecide={props.onLetAiDecide}
+      letAiDecideLabel={props.letAiDecideLabel}
+      letAiDecideMessage={props.letAiDecideMessage}
+    />
+  )
 }
 
 type QuestionFlowProps =
-  { pending: PendingQuestion } & Pick<QuestionComposerProps, 't' | 'useStore' | 'useQuestionCard' | 'actions'>
+  { pending: PendingQuestion }
+  & Pick<
+    QuestionComposerProps,
+    't' | 'useStore' | 'useQuestionCard' | 'actions' | 'embedded' | 'onLetAiDecide' | 'letAiDecideLabel' | 'letAiDecideMessage'
+  >
 
-function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: QuestionFlowProps) {
+function QuestionFlow({
+  pending,
+  t,
+  useStore,
+  useQuestionCard,
+  actions,
+  embedded,
+  onLetAiDecide,
+  letAiDecideLabel,
+  letAiDecideMessage,
+}: QuestionFlowProps) {
   const questions = pending.questions
   // A read-only card built from a settled call's transcript: the same panel
   // over the recorded answers, with nothing left to submit.
@@ -446,11 +493,46 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
     submitDrafts(nextDrafts)
   }
 
+  const letAiDecide = (): void => {
+    if (!canSubmit) {
+      setError({ key: 'error.unavailable' })
+      return
+    }
+    const message = (letAiDecideMessage ?? t('action.letAiDecideMessage')).trim()
+    const answer: QuestionAnswer = {
+      answers: questions.map(item => ({ id: item.id, selected: [], custom: message })),
+    }
+    setBusy('answer')
+    setError(null)
+    const channel = pending.snapshot().channel
+    sentVia.current = channel === 'waterfall' ? 'waterfall' : null
+    void pending.answer(answer)
+      .then(() => {
+        onLetAiDecide?.()
+        if (channel !== 'rpc') return
+        sentVia.current = null
+        setBusy(null)
+        setError(null)
+        void pending.dismiss().catch(() => { setError({ key: 'status.sent' }) })
+      })
+      .catch((cause: unknown) => {
+        sentVia.current = null
+        setBusy(null)
+        setError({ text: cause instanceof Error ? cause.message : String(cause) })
+      })
+  }
+
+  const showLetAiDecide = review === undefined && !fixedActions && (embedded === true || letAiDecideMessage !== undefined)
+
   return (
-    <div className={css.frame} data-question-key={pending.key}>
+    <div
+      className={clsx(css.frame, embedded && css.frameEmbedded)}
+      data-question-key={pending.key}
+      data-embedded={embedded ? 'true' : undefined}
+    >
       <section
         ref={answerSurface}
-        className={clsx(css.card, minimized && css.cardMinimized)}
+        className={clsx(css.card, minimized && css.cardMinimized, embedded && css.cardEmbedded)}
         onFocusCapture={focusAnswerSurface}
         onBlurCapture={blurAnswerSurface}
         aria-labelledby={questionId}
@@ -632,6 +714,17 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
               {/* A review card has nothing to send: the pager alone walks the record. */}
               {review === undefined && (
                 <div className={css.footerActions}>
+                  {showLetAiDecide && (
+                    <button
+                      type="button"
+                      className={css.letAiDecideButton}
+                      data-let-ai-decide="true"
+                      disabled={busy !== null || !canSubmit}
+                      onClick={letAiDecide}
+                    >
+                      {letAiDecideLabel ?? t('action.letAiDecide')}
+                    </button>
+                  )}
                   {!fixedActions && <Button variant="outline" className={css.button} disabled={busy !== null} onClick={skipQuestion}>
                     {t('action.skip')}
                   </Button>}

@@ -22,6 +22,10 @@
   padding: 6px calc(var(--dsh-composer-side-clearance, 0px) + 16px) calc(10px + env(safe-area-inset-bottom));
 }
 
+.frameEmbedded {
+  padding: 0;
+}
+
 .card {
   display: flex;
   flex-direction: column;
@@ -41,6 +45,11 @@
   line-height: 20px;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.cardEmbedded {
+  max-width: 100%;
+  max-height: none;
 }
 
 .card,
@@ -413,6 +422,24 @@
   cursor: pointer;
 }
 .button:hover:not(:disabled) { background: var(--cfg-hover); }
+.letAiDecideButton {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cfg-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.letAiDecideButton:hover:not(:disabled) { border-color: var(--cfg-line); background: var(--cfg-hover); color: var(--cfg-ink); }
+.letAiDecideButton:disabled { opacity: 0.4; cursor: default; }
 .primary { min-width: 96px; border-color: transparent; background: var(--cfg-solid); color: var(--cfg-on-solid); }
 .primary:hover:not(:disabled) { background: var(--cfg-solid-hover); }
 .iconButton, .option { appearance: none; box-shadow: none; }

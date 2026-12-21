@@ -3,10 +3,23 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsService } from './settings.js'
 import type { AskConfig } from './config.js'
+import type { ResolvedVisual, VisualLayout } from './visual.js'
+import type { BetterAskUserService, VisualModeOptions } from './visual-mode.js'
 import type { AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
 
 /** Additive wire payload forwarded by the host to this plugin's client. */
 declare module '@deepseek-ai/dsh-user-questions' {
+  interface AskUserQuestionOption {
+    visualPath?: string
+    visual?: ResolvedVisual
+  }
+
+  interface AskUserQuestionItem {
+    visualPath?: string
+    visualLayout?: VisualLayout
+    visual?: ResolvedVisual
+  }
+
   interface AskUserQuestionRequest {
     better?: {
       waitMs: number
@@ -24,8 +37,26 @@ declare module '@deepseek-ai/cordis' {
     betterPtc?: {
       register(name: string): () => void
     }
+    betterAskUser?: BetterAskUserService
+    betterAskUserVisualMode?: boolean | VisualModeOptions
     goals?: {
       get?(agent: Agent): { phase?: string; activation?: string } | undefined
+    }
+    workingDirectory?: {
+      get?(session: unknown): string | undefined
+    }
+    sessionPersistence?: {
+      stat?(sessionId: string): Promise<{ header?: { cwd?: string } } | undefined>
+    }
+    connection?: {
+      fetch?: {
+        register(route: {
+          path: string
+          methods: readonly string[]
+          requestBody: 'buffered'
+          fetch: (request: Request) => Promise<Response>
+        }): () => void
+      }
     }
   }
 }

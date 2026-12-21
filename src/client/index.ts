@@ -10,6 +10,7 @@
  * `plan-review` intent as the plan decision card and every other request as
  * the generic question flow. Both use the same carrier and composer seat.
  */
+import { createElement, useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { InboxWireState } from '@deepseek-ai/dsh-agent/types'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
@@ -26,8 +27,17 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { UserQuestionPanels, UserQuestionRecord } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createWaterfallRequest, PendingQuestion, type BetterAskConfig, type QuestionRpcChannel } from './contract/slots.ts'
-import { createQuestionDraftStore } from './draft-store.ts'
+import {
+  createWaterfallRequest,
+  PendingQuestion,
+  type BetterAskConfig,
+  type BetterAskUserEmbedService,
+  type EmbeddedQuestionPanelProps,
+  type QuestionCardSnapshot,
+  type QuestionComposerProps,
+  type QuestionRpcChannel,
+} from './contract/slots.ts'
+import { createQuestionDraftStore, type QuestionDraftProgress } from './draft-store.ts'
 import { AskHistoryRow } from './AskHistoryRow.tsx'
 import { QuestionComposer } from './QuestionComposer.tsx'
 import { questionReplyDefinition } from './question-reply.ts'
@@ -35,11 +45,17 @@ import { QuestionReplyView } from './QuestionReplyView.tsx'
 import { en, zh, type QuestionKey } from './locales.ts'
 import { SettingsEntry } from './settings.tsx'
 import { type SettingsKey, settingsEn, settingsZh } from './settings-locales.ts'
+import { hasVisualQuestion, VisualCache } from './visual.ts'
 
 // PendingQuestion is re-exported as the runtime class below; repeating it in
 // this type-only list collides as a duplicate identifier (TS2300).
 export type {
-  PlanReview, QuestionAnswer, QuestionComposerProps, QuestionWait,
+  BetterAskUserEmbedService,
+  EmbeddedQuestionPanelProps,
+  PlanReview,
+  QuestionAnswer,
+  QuestionComposerProps,
+  QuestionWait,
 } from './contract/slots.ts'
 export type { QuestionKey } from './locales.ts'
 
@@ -101,6 +117,7 @@ class QuestionCards {
   readonly #cards = new Map<string, QuestionCard>()
   readonly #presenceSources = new Map<string, HostObservable<boolean>>()
   readonly #presenceListeners = new Set<() => void>()
+  readonly #visualCache = new VisualCache()
 
   constructor(private readonly publish: PendingInteractionPublisher<PendingQuestion>) {}
 
@@ -141,6 +158,23 @@ class QuestionCards {
     for (const listener of [...this.#presenceListeners]) listener()
   }
 
+  /** Subscribe to any change in live pending question cards across sessions. */
+  subscribeCards(listener: () => void): () => void {
+    this.#presenceListeners.add(listener)
+    return () => { this.#presenceListeners.delete(listener) }
+  }
+
+  /** Return the current active (non-review) PendingQuestion for one sessionId, or null. */
+  getPendingForSession(sessionId: string): PendingQuestion | null {
+    let match: PendingQuestion | null = null
+    for (const card of this.#cards.values()) {
+      if (String(card.pending.sessionId) === sessionId && card.pending.review === undefined) {
+        match = card.pending
+      }
+    }
+    return match
+  }
+
   values(): readonly QuestionCard[] {
     return [...this.#cards.values()]
   }
@@ -161,11 +195,25 @@ class QuestionCards {
     settings?: BetterAskConfig,
   ): QuestionCard {
     if (callId !== undefined) {
+      if (hasVisualQuestion(questions)) {
+        this.#visualCache.remember(sessionId, callId, questions)
+      }
+      const hydrated = this.#visualCache.hydrate(sessionId, callId, questions)
       const existing = this.byCallId(sessionId, callId)
       if (existing !== undefined) {
-        if (settings !== undefined) existing.pending.configure(settings)
+        let updated = false
+        if (hasVisualQuestion(hydrated)) {
+          existing.pending.mergeQuestions(hydrated)
+          updated = true
+        }
+        if (settings !== undefined) {
+          existing.pending.configure(settings)
+          updated = true
+        }
+        if (updated) this.#publishPresence()
         return existing
       }
+      return this.#create(new PendingQuestion(sessionId, hydrated, callId, () => this.keysFor(sessionId), undefined, settings))
     }
     return this.#create(new PendingQuestion(sessionId, questions, callId, () => this.keysFor(sessionId), undefined, settings))
   }
@@ -238,15 +286,23 @@ class QuestionCards {
    * @returns true; a record always produces a card.
    */
   review(sessionId: SessionId, callId: string, record: UserQuestionRecord): boolean {
+    const hydratedQuestions = this.#visualCache.hydrate(sessionId, callId, record.questions)
     const card = this.byCallId(sessionId, callId) ?? this.#create(new PendingQuestion(
       sessionId,
-      record.questions,
+      hydratedQuestions,
       brandString<ToolCallId>(callId),
       () => this.keysFor(sessionId),
       record.answers,
     ))
     card.reveal()
     return true
+  }
+
+  /** Remember resolved visual HTML payloads even when another surface handles the live waterfall. */
+  rememberVisual(sessionId: SessionId, callId: string, questions: readonly AskUserQuestionItem[]): void {
+    if (hasVisualQuestion(questions)) {
+      this.#visualCache.remember(sessionId, callId, questions)
+    }
   }
 
   /**
@@ -273,10 +329,19 @@ async function answerQuestion(
   const sessionId = ctx.sessions.scopeOf(owner)
     ?? (request.agent === undefined ? undefined : ctx.sessions.scopeOf(request.agent as unknown as ClientContext))
   if (sessionId === undefined) {
-    ctx.logger?.warn?.(`Better Ask User: could not resolve the Session for ${request.wait?.callId ?? 'a question without a call id'}; the question card cannot be created`)
+    const logger = (ctx as { get?: (name: string) => unknown }).get?.('logger') as
+      { warn?: (message: string) => void } | undefined
+    logger?.warn?.(`Better Ask User: could not resolve the Session for ${request.wait?.callId ?? 'a question without a call id'}; the question card cannot be created`)
     return next()
   }
   const callId = request.wait?.callId
+  // Yield to an active App Center Creation Studio surface that explicitly claims this session.
+  const interceptor = (ctx as { get?: (name: string) => unknown }).get?.('appCenterAskInterceptor') as
+    { claims?: (sessionId: string) => boolean } | undefined
+  if (interceptor?.claims?.(String(sessionId)) === true) {
+    if (callId !== undefined) cards.rememberVisual(sessionId, callId, request.questions)
+    return next()
+  }
   const better = (request as { better?: BetterAskConfig }).better
   const card = cards.ensure(sessionId, request.questions, callId, better)
   const claimLifetime = new AbortController()
@@ -335,8 +400,9 @@ async function answerQuestion(
       // A local return precedes transmission and cannot release that claim.
       void Promise.allSettled([claimEnded]).then(() => { void releaseClaim() })
     }
-    // A blocking request without a call id is not in the projection; its card ends with its waterfall.
-    if (callId === undefined) card.remove()
+    // A blocking request (without a call id or non-timed) is not tracked by the
+    // continued-question projection; its live card ends when its waterfall settles.
+    if (callId === undefined || request.wait?.timed !== true) card.remove()
     completed.resolve()
     finishRequest()
   }
@@ -439,6 +505,123 @@ const ROW_CONFIG_KEYS = Object.freeze([
   'dsh-apollo#dsh-better-ask-user',
 ])
 
+const NOOP_SUBSCRIBE = () => () => {}
+const NOOP_SNAPSHOT = () => undefined
+const NOOP_LOCALE_SNAPSHOT = () => 0
+const RENDER_EMPTY_SLOT: QuestionComposerProps['renderSlot'] = () => null
+
+function createFallbackTranslate(): QuestionComposerProps['t'] {
+  const preferZh = typeof navigator !== 'undefined' && typeof navigator.language === 'string'
+    && navigator.language.toLowerCase().startsWith('zh')
+  const dict: Record<string, string> = preferZh
+    ? { ...zh, submit: '提交', submitting: '提交中…', copy: '复制', copied: '已复制', 'codeBlock.title': '代码', 'codeBlock.wrap': '换行', 'codeBlock.unwrap': '不换行', 'markdown.footnotes': '脚注' }
+    : { ...en, submit: 'Submit', submitting: 'Submitting…', copy: 'Copy', copied: 'Copied', 'codeBlock.title': 'Code', 'codeBlock.wrap': 'Wrap', 'codeBlock.unwrap': 'Unwrap', 'markdown.footnotes': 'Footnotes' }
+  return ((key: string, params?: Record<string, string | number>) => {
+    const template = dict[key] ?? en[key as QuestionKey] ?? key
+    if (params === undefined) return template
+    return Object.entries(params).reduce(
+      (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
+      template,
+    )
+  }) as QuestionComposerProps['t']
+}
+
+function createEmbeddedQuestionPanel(
+  ctx: ClientContext,
+  cards: QuestionCards,
+): BetterAskUserEmbedService['EmbeddedQuestionPanel'] {
+  const fallbackT = createFallbackTranslate()
+  const subscribeCards = (listener: () => void) => cards.subscribeCards(listener)
+
+  return function EmbeddedQuestionPanel({
+    sessionId,
+    onLetAiDecide,
+    letAiDecideLabel,
+    letAiDecideMessage,
+  }: EmbeddedQuestionPanelProps) {
+    const pending = useSyncExternalStore(
+      subscribeCards,
+      () => cards.getPendingForSession(sessionId),
+      () => cards.getPendingForSession(sessionId),
+    )
+
+    // Subscribe to locale revisions so the embedded panel updates live on language switches.
+    const localeService = ctx.locale
+    const subscribeLocale = useCallback(
+      (listener: () => void) => (typeof localeService?.subscribe === 'function' ? localeService.subscribe(listener) : () => {}),
+      [localeService],
+    )
+    const getLocaleRevision = useCallback(
+      () => (typeof localeService?.getSnapshot === 'function' ? localeService.getSnapshot().revision : 0),
+      [localeService],
+    )
+    const localeRevision = useSyncExternalStore(subscribeLocale, getLocaleRevision, NOOP_LOCALE_SNAPSHOT)
+
+    const t = useMemo<QuestionComposerProps['t']>(() => {
+      void localeRevision
+      if (typeof localeService?.bind === 'function') {
+        return localeService.bind(NS)
+      }
+      return fallbackT
+    }, [localeService, localeRevision])
+
+    const [progressByRequest, setProgressByRequest] = useState<Record<string, QuestionDraftProgress>>({})
+    const useStore = useCallback<QuestionComposerProps['useStore']>(
+      select => select({ progressByRequest }),
+      [progressByRequest],
+    )
+    const actions = useMemo<QuestionComposerProps['actions']>(() => ({
+      replace: (requestKey, progress) => {
+        setProgressByRequest(prev => ({ ...prev, [requestKey]: progress }))
+      },
+      clear: (requestKey) => {
+        setProgressByRequest((prev) => {
+          if (!(requestKey in prev)) return prev
+          const next = { ...prev }
+          delete next[requestKey]
+          return next
+        })
+      },
+      prune: (keep) => {
+        const live = new Set(keep)
+        setProgressByRequest((prev) => {
+          const keys = Object.keys(prev)
+          if (keys.every(k => live.has(k))) return prev
+          return Object.fromEntries(keys.filter(k => live.has(k)).map(k => [k, prev[k]!]))
+        })
+      },
+    }), [])
+
+    const useQuestionCard = useCallback((
+      key: string,
+      select?: (snapshot: QuestionCardSnapshot | undefined) => unknown,
+    ) => {
+      const source = cards.source(key)
+      const snapshot = useSyncExternalStore<QuestionCardSnapshot | undefined>(
+        source !== undefined ? source.subscribe : NOOP_SUBSCRIBE,
+        source !== undefined ? source.getSnapshot : NOOP_SNAPSHOT,
+        source !== undefined ? source.getSnapshot : NOOP_SNAPSHOT,
+      )
+      return select === undefined ? snapshot : select(snapshot)
+    }, []) as QuestionComposerProps['useQuestionCard']
+
+    if (pending === null) return null
+
+    return createElement(QuestionComposer, {
+      matched: pending,
+      t,
+      useStore,
+      useQuestionCard,
+      actions,
+      renderSlot: RENDER_EMPTY_SLOT,
+      embedded: true,
+      onLetAiDecide,
+      letAiDecideLabel,
+      letAiDecideMessage,
+    } as QuestionComposerProps)
+  }
+}
+
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-user-questions: dictionaries')
   ctx.effect(() => ctx.locale.register(SETTINGS_NS, { zh: settingsZh, en: settingsEn }), 'better-ask-user: settings dictionaries')
@@ -469,6 +652,13 @@ export function apply(ctx: ClientContext): void {
     review: (sessionId, callId, record) => cards.review(sessionId, callId, record),
   } satisfies UserQuestionPanels)
   ctx.effect(() => disposePanels, 'ui-user-questions: answer panels')
+  const EmbeddedQuestionPanel = createEmbeddedQuestionPanel(ctx, cards)
+  const disposeEmbed = ctx.reflect.provide('betterAskUserEmbed', {
+    subscribe: (listener) => cards.subscribeCards(listener),
+    getPending: (sessionId) => cards.getPendingForSession(sessionId),
+    EmbeddedQuestionPanel,
+  } satisfies BetterAskUserEmbedService)
+  ctx.effect(() => disposeEmbed, 'better-ask-user: inline embed service')
   ctx.effect(() => publishContinuedQuestions(ctx, cards), 'ui-user-questions: continued questions')
   ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
     name: 'tool.call.toolview',
@@ -508,4 +698,4 @@ export function apply(ctx: ClientContext): void {
 }
 
 // Exported for the built-closure behavior tests; the client loader ignores it.
-export { PendingQuestion, QuestionCards, SettingsEntry }
+export { PendingQuestion, QuestionCards, SettingsEntry, VisualCache, hasVisualQuestion }

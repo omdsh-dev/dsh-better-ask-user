@@ -41,6 +41,7 @@ function harness(projectionFirst, options = {}) {
   }
   const inboxFace = { getSnapshot: () => undefined, subscribe: () => () => {} }
   const ctx = {
+    ...(options.get === undefined ? {} : { get: options.get }),
     effect(start) {
       const stop = start()
       disposers.push(stop)
@@ -86,7 +87,11 @@ function harness(projectionFirst, options = {}) {
   apply(ctx)
   return {
     pending: () => [...seats.values()][0],
-    request: better => listener.call(owner, { questions, wait: { callId: cardCallId, timed: true }, ...(requestAgent === undefined ? {} : { agent: requestAgent }), better }, () => assert.fail('the client owns this question')),
+    request: (better, nextOverride, requestQuestions = questions) => listener.call(
+      owner,
+      { questions: requestQuestions, wait: { callId: cardCallId, timed: true }, ...(requestAgent === undefined ? {} : { agent: requestAgent }), better },
+      nextOverride ?? (() => assert.fail('the client owns this question')),
+    ),
     project() {
       projected = { active: [{ callId: cardCallId, questions, state: 'continued' }], settled: [] }
       for (const fn of questionSubscribers) fn()
@@ -164,5 +169,38 @@ test('a continued PTC projection creates the card without a forwarded request', 
     assert.ok(pending)
     assert.equal(pending.callId, 'call:ptc:2')
     assert.equal(pending.getSnapshot().state, 'continued')
+  } finally { await h.close() }
+})
+
+test('delegates waterfall via next() when appCenterAskInterceptor claims the session', async () => {
+  const claimed = new Set([sessionId])
+  const h = harness(false, {
+    callId: 'call:studio:1',
+    get: name => name === 'appCenterAskInterceptor' ? { claims: id => claimed.has(id) } : undefined,
+  })
+  try {
+    let nextCalled = 0
+    const studioAnswer = { answers: [{ id: 'q', selected: ['A'] }] }
+    const visualQuestions = [{
+      id: 'q',
+      question: 'Pick prototype',
+      options: [{ label: 'A', visualPath: 'prototypes/a.html', visual: { path: 'prototypes/a.html', html: '<h1>A</h1>' } }],
+    }]
+    const result = await h.request(undefined, async () => {
+      nextCalled += 1
+      return studioAnswer
+    }, visualQuestions)
+    assert.equal(nextCalled, 1)
+    assert.deepEqual(result, studioAnswer)
+    assert.equal(h.pending(), undefined, 'better-ask-user must not claim composer seat while delegated')
+
+    // Once unclaimed, requests for the same session are handled normally again
+    claimed.delete(sessionId)
+    const normalPromise = h.request({ waitMs: 5000, timeoutMode: 'native' })
+    await Promise.resolve()
+    const pending = h.pending()
+    assert.ok(pending, 'unclaimed session falls back to better-ask-user normally')
+    await pending.answer({ answers: [{ id: 'q', selected: ['B'] }] })
+    assert.deepEqual(await normalPromise, { answers: [{ id: 'q', selected: ['B'] }] })
   } finally { await h.close() }
 })

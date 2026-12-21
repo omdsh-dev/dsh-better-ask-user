@@ -70,6 +70,10 @@ test('a PTC root binds the better shadow instead of the hidden official row', { 
   assert.ok(bound, 'the PTC program bindings must still offer ask_user_question')
   assert.equal(bound.description, official.description)
   assert.equal(bound.parameters.properties.questions.items.properties.detail.type, 'string')
+  assert.equal(bound.parameters.properties.questions.items.properties.visualPath.type, 'string')
+  assert.equal(bound.parameters.properties.questions.items.properties.visualLayout.type, 'string')
+  assert.equal(bound.parameters.properties.questions.items.properties.allowTextOnly.type, 'boolean')
+  assert.equal(bound.parameters.properties.questions.items.properties.options.items.properties.visualPath.type, 'string')
   assert.equal(bound.parameters.properties.timeout.type, 'integer')
   assert.ok(bound.output.schema.oneOf.some(branch => branch.properties?.pending !== undefined))
 
@@ -77,5 +81,9 @@ test('a PTC root binds the better shadow instead of the hidden official row', { 
   const normalized = structuredClone(bound.parameters)
   delete normalized.properties.timeout
   delete normalized.properties.questions.items.properties.detail
+  delete normalized.properties.questions.items.properties.visualPath
+  delete normalized.properties.questions.items.properties.visualLayout
+  delete normalized.properties.questions.items.properties.allowTextOnly
+  delete normalized.properties.questions.items.properties.options.items.properties.visualPath
   assert.deepEqual(normalized, official.parameters)
 })
