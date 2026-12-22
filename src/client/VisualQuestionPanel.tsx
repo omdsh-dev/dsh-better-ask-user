@@ -234,6 +234,7 @@ export function VisualQuestionPanel({
   const locked = busy !== null || review !== undefined
   const sentVia = useRef<'waterfall' | null>(null)
   const answerSurface = useRef<HTMLElement>(null)
+  const fsDialogRef = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
     if (sentVia.current !== 'waterfall' || card.state !== 'continued') return
@@ -283,6 +284,28 @@ export function VisualQuestionPanel({
       controller.abort()
     }
   }, [pending.sessionId, questions, fetchedVisuals])
+
+  // Open/close native <dialog> in Browser Top Layer so fullscreen escapes any
+  // ancestor transform/contain/overflow clipping in DSH Desktop & WKWebView.
+  useEffect(() => {
+    const dialog = fsDialogRef.current
+    if (dialog === null) return
+    if (lightbox !== null) {
+      if (!dialog.open && typeof dialog.showModal === 'function') {
+        try {
+          dialog.showModal()
+        } catch {
+          // ignore if already modal or unsupported in test renderer
+        }
+      }
+    } else if (dialog.open && typeof dialog.close === 'function') {
+      try {
+        dialog.close()
+      } catch {
+        // ignore
+      }
+    }
+  }, [lightbox])
 
   // Escape key closes lightbox modal.
   useEffect(() => {
@@ -1045,12 +1068,16 @@ export function VisualQuestionPanel({
       </section>
 
       {lightbox !== null && activeLightboxItem !== undefined && (
-        <div
+        <dialog
+          ref={fsDialogRef}
           className={css.modalBackdrop}
-          role="dialog"
           aria-modal="true"
           aria-label={activeLightboxItem.title}
           data-visual-lightbox="true"
+          onCancel={(event) => {
+            event.preventDefault()
+            setLightbox(null)
+          }}
           onClick={(event) => { if (event.target === event.currentTarget) setLightbox(null) }}
         >
           <div className={css.modalDialog}>
@@ -1320,7 +1347,7 @@ export function VisualQuestionPanel({
               </footer>
             )}
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   )
