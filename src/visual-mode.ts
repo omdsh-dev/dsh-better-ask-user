@@ -55,8 +55,10 @@ export interface VisualModeReader {
 export const VISUAL_MODE_DESCRIPTION_APPEND =
   '\n\n[Visual Q&A Mode] Before asking the user about UI, layout, visual style, or interaction choices, '
   + 'write minimalist, self-contained local .html prototype file(s) in the session working directory '
-  + '(e.g. prototypes/option-a.html) and pass their paths via `visualPath` on the question '
-  + '(with `visualLayout`: "split" or "tabs") or on each option (with `visualLayout`: "grid" or "tabs"). '
+  + '(e.g. prototypes/option-a.html). '
+  + 'STRICT BINDING RULES: '
+  + '(1) When comparing multiple options, attach a dedicated `visualPath` on EACH option (options automatically render as first-level switching tabs — NEVER embed competing "Option A / Option B" switchers or confirm/submit buttons inside an option HTML; each HTML must only depict that single option). '
+  + '(2) Only attach `visualPath` on the question itself (without per-option `visualPath`) when a single unified prototype genuinely needs internal state switching while options below confirm the decision. '
   + 'Only omit `visualPath` when a visual prototype genuinely does not apply, and set `allowTextOnly: true` on the question.'
 
 /** Tool validation error returned to the model when visual mode is required but no visualPath is supplied. */

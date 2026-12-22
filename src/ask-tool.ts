@@ -146,14 +146,14 @@ function parametersWithDetail(parameters: ToolDefinition['parameters']) {
     if (properties.visualPath === undefined) {
       properties.visualPath = {
         type: 'string',
-        description: 'Optional path to a local .html/.htm prototype file (relative to session cwd or absolute within cwd / ~/.dsh/app-center/) rendered alongside the question.',
+        description: 'Optional path to a single local .html/.htm prototype file bound to the whole question (use only when one unified prototype needs internal switching; for comparing multiple designs, put visualPath on each option instead).',
       }
     }
     if (properties.visualLayout === undefined) {
       properties.visualLayout = {
         type: 'string',
         enum: [...VISUAL_LAYOUTS],
-        description: 'Optional layout for visual HTML prototypes: "grid" (option cards), "split" (question preview + options), or "tabs" (tabbed prototypes).',
+        description: 'Optional layout for visual HTML prototypes: "tabs" (default for option-bound prototypes; options act directly as first-level tabs), "split" (default for a single question-level prototype + options), or "grid".',
       }
     }
     if (properties.allowTextOnly === undefined) {
@@ -166,7 +166,7 @@ function parametersWithDetail(parameters: ToolDefinition['parameters']) {
     if (optionProperties !== undefined && optionProperties.visualPath === undefined) {
       optionProperties.visualPath = {
         type: 'string',
-        description: 'Optional path to a local .html/.htm prototype file illustrating this option.',
+        description: 'Optional path to a local .html/.htm prototype file bound 1-to-1 to this option (rendered under this option tab; do NOT put competing option switchers inside the HTML).',
       }
     }
   }

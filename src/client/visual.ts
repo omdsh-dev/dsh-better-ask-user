@@ -73,9 +73,9 @@ export function hasQuestionVisual(question: VisualQuestionItem): boolean {
 /** Resolve the effective visual layout for one question. */
 export function resolveVisualLayout(question: VisualQuestionItem): VisualLayout {
   if (isVisualLayout(question.visualLayout)) return question.visualLayout
-  if (hasOptionVisuals(question)) return 'grid'
+  if (hasOptionVisuals(question)) return 'tabs'
   if (hasQuestionVisual(question)) return 'split'
-  return 'grid'
+  return 'tabs'
 }
 
 /** Count distinct visual prototypes referenced across a question batch (for history badges). */

@@ -128,7 +128,7 @@ test('visual helpers detect visual questions, infer layouts, and count prototype
     ],
   }]
   assert.equal(hasVisualQuestion(optionVisuals), true)
-  assert.equal(resolveVisualLayout(optionVisuals[0]), 'grid')
+  assert.equal(resolveVisualLayout(optionVisuals[0]), 'tabs')
   assert.equal(countVisualPrototypes(optionVisuals), 2)
 
   const splitVisual = [{ id: 'q3', question: 'Approve preview?', visualPath: 'prototypes/main.html' }]
@@ -136,8 +136,8 @@ test('visual helpers detect visual questions, infer layouts, and count prototype
   assert.equal(resolveVisualLayout(splitVisual[0]), 'split')
   assert.equal(countVisualPrototypes(splitVisual), 1)
 
-  const tabsVisual = [{ ...optionVisuals[0], visualLayout: 'tabs' }]
-  assert.equal(resolveVisualLayout(tabsVisual[0]), 'tabs')
+  const gridVisual = [{ ...optionVisuals[0], visualLayout: 'grid' }]
+  assert.equal(resolveVisualLayout(gridVisual[0]), 'grid')
 
   // Bilingual dictionary completeness
   for (const key of Object.keys(zh)) {
@@ -145,7 +145,7 @@ test('visual helpers detect visual questions, infer layouts, and count prototype
   }
 })
 
-test('QuestionComposer routes visual option grids to VisualQuestionPanel with sandboxed iframes, lightbox, and standard answer submission', async () => {
+test('QuestionComposer routes option-bound visuals to first-level option tabs with auto-selection, lightbox, and standard answer submission', async () => {
   const questions = [{
     id: 'style',
     header: 'UI Style',
@@ -182,21 +182,27 @@ test('QuestionComposer routes visual option grids to VisualQuestionPanel with sa
 
   const h = mountComposer(pending)
   try {
-    // Routed to VisualQuestionPanel
+    // Routed to VisualQuestionPanel in first-level option-tabs mode
     assert.ok(h.tree.root.findByProps({ 'data-visual-question': 'true' }))
-    assert.ok(h.tree.root.findByProps({ 'data-visual-layout': 'grid' }))
+    assert.ok(h.tree.root.findByProps({ 'data-visual-layout': 'tabs' }))
 
-    // Sandboxed iframes with srcDoc rendered for valid HTML prototypes
-    const iframes = h.tree.root.findAllByType('iframe')
-    assert.equal(iframes.length, 2)
-    assert.equal(iframes[0].props.sandbox, 'allow-scripts')
-    assert.equal(iframes[0].props.srcDoc, '<h1>Minimal</h1>')
-    assert.equal(iframes[1].props.sandbox, 'allow-scripts')
-    assert.equal(iframes[1].props.srcDoc, '<h1>Dense</h1>')
+    // Options render as first-level tabs (no duplicate radio list below!)
+    const tabs = h.tree.root.findAllByProps({ role: 'tab' })
+    assert.equal(tabs.length, 3)
 
-    // Graceful fallback badge for errored prototype
+    // Active tab renders sandboxed iframe with srcDoc
+    const firstIframe = h.tree.root.findByType('iframe')
+    assert.equal(firstIframe.props.sandbox, 'allow-scripts')
+    assert.equal(firstIframe.props.srcDoc, '<h1>Minimal</h1>')
+
+    // Switching to broken tab shows graceful fallback badge
+    act(() => tabs[2].props.onClick())
     const errNode = h.tree.root.findByProps({ 'data-visual-error': 'true' })
     assert.ok(errNode.findAllByType('span').some(span => span.children.includes('Visual HTML file not found')))
+
+    // Clicking second tab switches preview AND automatically selects Dense Workbench (single-select!)
+    act(() => tabs[1].props.onClick())
+    assert.equal(h.tree.root.findByType('iframe').props.srcDoc, '<h1>Dense</h1>')
 
     // Open Expand lightbox on option 1 and toggle Compare view
     const expandBtn = h.tree.root.findByProps({ 'data-visual-expand': 'option-1' })
@@ -209,9 +215,7 @@ test('QuestionComposer routes visual option grids to VisualQuestionPanel with sa
     act(() => closeBtn.props.onClick())
     assert.equal(h.tree.root.findAllByProps({ 'data-visual-lightbox': 'true' }).length, 0)
 
-    // Select second option + add custom feedback + submit
-    const denseRadio = h.tree.root.find(node => node.type === 'button' && node.props['aria-label'] === 'Dense Workbench')
-    act(() => denseRadio.props.onClick())
+    // Add custom feedback + submit (Dense Workbench was already selected by clicking its tab!)
     const textarea = h.tree.root.findByType('textarea')
     act(() => textarea.props.onChange({ target: { value: 'Make sidebar collapsible' } }))
 
@@ -435,10 +439,10 @@ test('ScaledPrototypeFrame scales narrow containers proportionally and compare m
     globalThis.ResizeObserver = prevRO
   }
 
-  // Verify compare modal CSS layout invariants (2 columns max, no height: 100%, sticky header flex-shrink: 0)
+  // Verify compare modal CSS layout invariants (adaptive --compare-cols, full-height fill, sticky header flex-shrink: 0)
   const cssText = await readFile(new URL('../src/client/VisualQuestionPanel.module.css', import.meta.url), 'utf8')
-  assert.match(cssText, /\.modalCompareGrid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/)
-  assert.doesNotMatch(cssText, /\.modalCompareGrid\s*\{[^}]*height:\s*100%/)
+  assert.match(cssText, /\.modalCompareGrid\s*\{[^}]*grid-template-columns:\s*repeat\(var\(--compare-cols,\s*2\),\s*minmax\(0,\s*1fr\)\)/)
+  assert.match(cssText, /\.modalCompareGridFill\s*\{[^}]*height:\s*100%/)
   assert.match(cssText, /\.modalCompareHead\s*\{[^}]*flex-shrink:\s*0/)
 
   // Verify modal compare scale toggle switches between fit and native 1:1

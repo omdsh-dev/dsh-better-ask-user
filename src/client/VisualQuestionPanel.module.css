@@ -33,8 +33,8 @@
   width: 100%;
   min-width: 0;
   max-width: min(var(--dsh-chat-content-width, 920px), 960px);
-  max-height: min(82vh, 760px);
-  max-height: min(82dvh, 760px);
+  max-height: min(74vh, 660px);
+  max-height: min(74dvh, 660px);
   overflow: hidden;
   border: 1px solid var(--cfg-line-strong);
   border-radius: 12px;
@@ -43,11 +43,12 @@
   font: inherit;
   font-size: 13px;
   line-height: 20px;
+  container-type: inline-size;
 }
 
 .cardEmbedded {
   max-width: 100%;
-  max-height: none;
+  max-height: min(68dvh, 620px);
 }
 
 .card,
@@ -155,6 +156,81 @@
   color: var(--cfg-ink);
 }
 
+.headerActionPill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--cfg-accent) 42%, var(--cfg-line));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--cfg-accent) 12%, var(--cfg-raised));
+  color: var(--cfg-accent-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.headerActionPill:hover {
+  background: color-mix(in srgb, var(--cfg-accent) 18%, var(--cfg-raised));
+  border-color: var(--cfg-accent);
+}
+
+.narrowVisualBar {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.narrowFullscreenBtn {
+  appearance: none;
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--cfg-solid);
+  color: var(--cfg-on-solid);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.narrowFullscreenBtn:hover {
+  background: var(--cfg-solid-hover);
+}
+
+.narrowCompareBtn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--cfg-line-strong);
+  border-radius: 9px;
+  background: var(--cfg-raised);
+  color: var(--cfg-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.narrowCompareBtn:hover {
+  background: var(--cfg-hover);
+}
+
 .iconButton:disabled,
 .footerActions > button:disabled {
   opacity: 0.4;
@@ -222,17 +298,27 @@
   min-width: 0;
 }
 
-/* Tabs layout */
+/* Tabs layout — Option-bound first-level switching */
 .tabsContainer {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
+.tabHeaderRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .tabBar {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .tabButton {
@@ -240,15 +326,17 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+  min-height: 32px;
+  padding: 5px 11px;
   border: 1px solid var(--cfg-line);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--cfg-raised);
   color: var(--cfg-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 
 .tabButton:hover {
@@ -258,8 +346,97 @@
 
 .tabButtonActive {
   border-color: var(--cfg-accent);
-  background: color-mix(in srgb, var(--cfg-accent) 10%, var(--cfg-raised));
+  background: color-mix(in srgb, var(--cfg-accent) 11%, var(--cfg-raised));
   color: var(--cfg-ink);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--cfg-accent) 26%, transparent);
+}
+
+.tabButtonSelected {
+  color: var(--cfg-ink);
+}
+
+.tabRadio {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--cfg-line-strong);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.tabRadioChecked {
+  border-color: var(--cfg-accent);
+}
+
+.tabRadioChecked::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cfg-accent);
+}
+
+.tabCheck {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.5px solid var(--cfg-line-strong);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--cfg-on-solid);
+}
+
+.tabCheckChecked {
+  border-color: var(--cfg-accent);
+  background: var(--cfg-accent);
+}
+
+.tabLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabBadge {
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--cfg-accent) 36%, var(--cfg-line));
+  background: color-mix(in srgb, var(--cfg-accent) 10%, transparent);
+  color: var(--cfg-accent-text);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.comparePillButton {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--cfg-line);
+  border-radius: 8px;
+  background: var(--cfg-raised);
+  color: var(--cfg-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.comparePillButton:hover {
+  border-color: var(--cfg-accent);
+  color: var(--cfg-accent-text);
+  background: var(--cfg-hover);
+}
+
+.tabActiveDesc {
+  color: var(--cfg-muted);
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .tabPane {
@@ -300,7 +477,7 @@
 }
 
 .previewShellTall {
-  height: 300px;
+  height: 260px;
   border: 1px solid var(--cfg-line);
   border-radius: 10px;
 }
@@ -676,39 +853,39 @@
   background: var(--cfg-solid-hover);
 }
 
-/* Fullscreen Lightbox / Compare Modal */
+/* True 100% Fullscreen Interactive Workbench (Single + Side-by-Side Compare) */
 .modalBackdrop {
   position: fixed;
   inset: 0;
   z-index: 1200;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(0, 0, 0, 0.62);
-  backdrop-filter: blur(4px);
+  padding: 0;
+  background: var(--cfg-base);
 }
 
 .modalDialog {
   display: flex;
   flex-direction: column;
-  width: min(1160px, 94vw);
-  height: min(820px, 90vh);
-  border: 1px solid var(--cfg-line-strong);
-  border-radius: 14px;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
   background: var(--cfg-surface);
   color: var(--cfg-ink);
   overflow: hidden;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35);
+  box-shadow: none;
 }
 
 .modalHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
   gap: 12px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--cfg-line);
+  background: var(--cfg-surface);
 }
 
 .modalTitleBlock {
@@ -732,6 +909,203 @@
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+/* Single-view Fullscreen Workbench: Wide Left 250px Option Sidebar + Full-Height Stage */
+.fsSingleShell {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  background: var(--cfg-base);
+}
+
+.fsTopOptionBar {
+  display: none;
+}
+
+.fsSidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--cfg-line);
+  background: var(--cfg-surface);
+  overflow-y: auto;
+  padding: 12px;
+  gap: 10px;
+}
+
+.fsSidebarHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.fsSidebarHeading {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cfg-muted);
+  letter-spacing: 0.02em;
+}
+
+.fsSidebarDetail {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--cfg-muted);
+  padding: 0 2px 6px;
+  border-bottom: 1px solid var(--cfg-line);
+}
+
+.fsOptionList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fsOptionCard {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 1.5px solid var(--cfg-line);
+  border-radius: 10px;
+  background: var(--cfg-raised);
+  color: var(--cfg-ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.fsOptionCard:hover:not(:disabled) {
+  border-color: var(--cfg-line-strong);
+  background: var(--cfg-hover);
+}
+
+.fsOptionCardViewing {
+  border-color: color-mix(in srgb, var(--cfg-accent) 60%, var(--cfg-line-strong));
+}
+
+.fsOptionCardSelected {
+  border-color: var(--cfg-accent);
+  background: color-mix(in srgb, var(--cfg-accent) 12%, var(--cfg-raised));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cfg-accent) 22%, transparent);
+}
+
+.fsOptionCardTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.fsOptionTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.fsOptionCardTitle {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 19px;
+  color: var(--cfg-ink);
+  overflow-wrap: anywhere;
+}
+
+.fsOptionBadges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.fsSelectedChip {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--cfg-accent);
+  color: var(--cfg-on-solid);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fsOptionCardDesc {
+  font-size: 12px;
+  line-height: 17.5px;
+  color: var(--cfg-muted);
+  padding-left: 21px;
+}
+
+.fsStage {
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--cfg-base);
+}
+
+.fsTopOptionBtn {
+  appearance: none;
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--cfg-line);
+  border-radius: 9px;
+  background: var(--cfg-raised);
+  color: var(--cfg-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fsTopOptionBtnViewing {
+  border-color: color-mix(in srgb, var(--cfg-accent) 60%, var(--cfg-line-strong));
+}
+
+.fsTopOptionBtnSelected {
+  border-color: var(--cfg-accent);
+  background: color-mix(in srgb, var(--cfg-accent) 14%, var(--cfg-raised));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--cfg-accent) 26%, transparent);
+  font-weight: 600;
+}
+
+.fsTopOptionLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fsFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--cfg-line);
+  background: var(--cfg-surface);
+}
+
+.fsCustomRow {
+  flex: 1 1 240px;
+  width: auto;
+  padding: 6px 10px;
 }
 
 .scaleToggleGroup {
@@ -776,6 +1150,12 @@
   background: var(--cfg-base);
 }
 
+.modalBodyCompareFill {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .modalSingle {
   width: 100%;
   height: 100%;
@@ -787,9 +1167,17 @@
 
 .modalCompareGrid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--compare-cols, 2), minmax(0, 1fr));
   gap: 14px;
   align-content: start;
+}
+
+.modalCompareGridFill {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  align-content: stretch;
+  grid-auto-rows: minmax(0, 1fr);
 }
 
 .modalCompareGridSingle {
@@ -799,12 +1187,17 @@
 .modalComparePane {
   display: flex;
   flex-direction: column;
-  height: clamp(380px, 52vh, 520px);
+  min-height: 360px;
   min-width: 0;
   border: 1.5px solid var(--cfg-line);
   border-radius: 10px;
   background: var(--cfg-surface);
   overflow: hidden;
+}
+
+.modalCompareGridFill > .modalComparePane {
+  min-height: 0;
+  height: 100%;
 }
 
 .modalComparePaneSelected {
@@ -834,9 +1227,31 @@
   overflow: auto;
 }
 
-@media (max-width: 860px) {
-  .modalCompareGrid {
+/* Narrow inline adaptation (< 560px: phones & compact floating windows) */
+@container (max-width: 559px) {
+  .narrowVisualBar {
+    display: flex;
+  }
+
+  .previewShell,
+  .previewShellTall {
+    display: none;
+  }
+
+  .split {
     grid-template-columns: 1fr;
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+  }
+
+  .headerActionPill {
+    display: none;
+  }
+
+  .footer {
+    flex-wrap: wrap;
   }
 }
 
@@ -849,13 +1264,40 @@
     grid-template-columns: 1fr;
   }
 
-  .modalBackdrop {
-    padding: 8px;
+  .fsSingleShell {
+    display: flex;
+    flex-direction: column;
   }
 
-  .modalDialog {
-    width: 100%;
-    height: 94vh;
+  .fsSidebar {
+    display: none;
+  }
+
+  .fsTopOptionBar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    overflow-x: auto;
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--cfg-line);
+    background: var(--cfg-surface);
+  }
+
+  .fsStage {
+    flex: 1 1 auto;
+  }
+
+  .modalCompareGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .modalHeader {
+    padding: 8px 12px;
+  }
+
+  .fsFooter {
+    padding: 8px 12px;
   }
 }
 

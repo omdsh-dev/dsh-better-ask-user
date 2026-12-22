@@ -606,6 +606,100 @@ export function VisualQuestionPanel({
   const renderBodyContent = () => {
     const optionsHaveVisuals = hasOptionVisuals(question)
     const questionHasTopVisual = hasQuestionVisual(question)
+    const isMulti = question.multiSelect === true
+
+    // Mode A: Option-bound HTML prototypes -> Options ARE the first-level tabs.
+    // Single-select: clicking a tab switches preview AND immediately selects that option (no duplicate list below!).
+    // Multi-select: clicking a tab switches preview; clicking the checkbox inside the tab toggles selection.
+    if (layout === 'tabs' && optionsHaveVisuals && hasOptions) {
+      const clampedTab = Math.min(activeTabIndex, options.length - 1)
+      const activeOpt = options[clampedTab]!
+      const activeDisplay = parseRecommendedLabel(activeOpt.label)
+      const activeSelected = draft.selected.includes(activeOpt.label)
+      const activeVisual = resolvePayload(activeOpt.visual, activeOpt.visualPath)
+      const activePreviewId = `option-${String(clampedTab)}`
+      return (
+        <div className={css.tabsContainer} data-visual-layout="tabs">
+          <div className={css.tabHeaderRow}>
+            <div className={css.tabBar} role="tablist" aria-labelledby={questionId}>
+              {options.map((opt, optIdx) => {
+                const display = parseRecommendedLabel(opt.label)
+                const isActive = optIdx === clampedTab
+                const isSelectedOpt = draft.selected.includes(opt.label)
+                return (
+                  <button
+                    key={`${opt.label}-${String(optIdx)}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    aria-label={display.recommended ? `${display.label}, ${t('option.recommended')}` : display.label}
+                    className={clsx(
+                      css.tabButton,
+                      isActive && css.tabButtonActive,
+                      isSelectedOpt && css.tabButtonSelected,
+                    )}
+                    onClick={() => {
+                      setActiveTabIndex(optIdx)
+                      if (!isMulti && !locked) {
+                        choose(opt.label)
+                      }
+                    }}
+                  >
+                    {isMulti ? (
+                      <span
+                        role="checkbox"
+                        aria-checked={isSelectedOpt}
+                        className={clsx(css.tabCheck, isSelectedOpt && css.tabCheckChecked)}
+                        onClick={(ev) => {
+                          ev.stopPropagation()
+                          setActiveTabIndex(optIdx)
+                          choose(opt.label)
+                        }}
+                      >
+                        {isSelectedOpt && <IconCheckOutlineRegular size={10} />}
+                      </span>
+                    ) : (
+                      <span
+                        className={clsx(css.tabRadio, isSelectedOpt && css.tabRadioChecked)}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className={css.tabLabel}>{display.label}</span>
+                    {display.recommended && <span className={css.tabBadge}>{t('option.recommended')}</span>}
+                  </button>
+                )
+              })}
+            </div>
+            {previewItems.length > 1 && (
+              <button
+                type="button"
+                className={css.comparePillButton}
+                onClick={() => { setLightbox({ activeId: activePreviewId, compare: true, fitScale: true }) }}
+              >
+                <CompareIcon />
+                <span>{t('visual.compare')}</span>
+              </button>
+            )}
+          </div>
+
+          <div className={css.tabPane}>
+            {activeOpt.description !== undefined && (
+              <div className={css.tabActiveDesc}>
+                <MarkdownText text={activeOpt.description} variant="compact" labels={markdownLabels} />
+              </div>
+            )}
+            {renderPrototypeSurface(
+              activeVisual,
+              activeOpt.visualPath,
+              activeDisplay.label,
+              activePreviewId,
+              activeSelected,
+              true,
+            )}
+          </div>
+        </div>
+      )
+    }
 
     if (layout === 'tabs' && previewItems.length > 0) {
       const clampedTab = Math.min(activeTabIndex, previewItems.length - 1)
@@ -633,20 +727,9 @@ export function VisualQuestionPanel({
           </div>
           <div className={css.tabPane}>
             {renderPrototypeSurface(activeItem.visual, activeItem.visualPath, activeItem.title, activeItem.id, activeSelected, true)}
-            {activeItem.optionLabel !== undefined && !locked && (
-              <div>
-                <Button
-                  variant={activeSelected ? 'primary' : 'outline'}
-                  className={activeSelected ? css.primary : css.button}
-                  onClick={() => { choose(activeItem.optionLabel!) }}
-                >
-                  {activeSelected ? t('visual.selected') : t('visual.selectOption')}
-                </Button>
-              </div>
-            )}
           </div>
           {hasOptions && !optionsHaveVisuals && (
-            <div className={css.splitOptions} role={question.multiSelect === true ? 'group' : 'radiogroup'} aria-labelledby={questionId}>
+            <div className={css.splitOptions} role={isMulti ? 'group' : 'radiogroup'} aria-labelledby={questionId}>
               {options.map((option, optIndex) => (
                 <div key={`${option.label}-${String(optIndex)}`}>
                   {renderOptionButton(option, optIndex, false)}
@@ -668,7 +751,7 @@ export function VisualQuestionPanel({
             )}
           </div>
           {hasOptions && (
-            <div className={css.splitOptions} role={question.multiSelect === true ? 'group' : 'radiogroup'} aria-labelledby={questionId}>
+            <div className={css.splitOptions} role={isMulti ? 'group' : 'radiogroup'} aria-labelledby={questionId}>
               {options.map((option, optIndex) => (
                 <div key={`${option.label}-${String(optIndex)}`}>
                   {renderOptionButton(option, optIndex, false)}
@@ -733,6 +816,30 @@ export function VisualQuestionPanel({
     ? undefined
     : previewItems.find(item => item.id === lightbox.activeId) ?? previewItems[0]
 
+  const isMulti = question.multiSelect === true
+  const optionsHaveVisualsNow = hasOptionVisuals(question)
+
+  const openFullscreenForActive = (compare = false): void => {
+    const targetId =
+      optionsHaveVisualsNow && options[activeTabIndex] !== undefined
+        ? `option-${String(activeTabIndex)}`
+        : previewItems[0]?.id
+    if (targetId === undefined) return
+    setLightbox({ activeId: targetId, compare, fitScale: true })
+  }
+
+  const handleFullscreenPickOption = (opt: VisualQuestionOption, optIdx: number): void => {
+    const optPreviewId = `option-${String(optIdx)}`
+    const hasOptPreview = previewItems.some(item => item.id === optPreviewId)
+    if (hasOptPreview) {
+      setActiveTabIndex(optIdx)
+      setLightbox(curr => (curr === null ? null : { ...curr, activeId: optPreviewId }))
+    }
+    if (!locked) {
+      choose(opt.label)
+    }
+  }
+
   return (
     <div
       className={clsx(css.frame, embedded && css.frameEmbedded)}
@@ -766,13 +873,25 @@ export function VisualQuestionPanel({
             </div>
           </div>
           <div className={css.headerActions}>
+            {previewItems.length > 0 && (
+              <button
+                type="button"
+                className={css.headerActionPill}
+                aria-label={t('visual.expand')}
+                title={t('visual.expand')}
+                onClick={() => { openFullscreenForActive(false) }}
+              >
+                <ExpandIcon />
+                <span>{t('visual.expand')}</span>
+              </button>
+            )}
             {previewItems.length > 1 && (
               <button
                 type="button"
                 className={css.iconButton}
                 aria-label={t('visual.compare')}
                 title={t('visual.compare')}
-                onClick={() => { setLightbox({ activeId: previewItems[0]!.id, compare: true, fitScale: true }) }}
+                onClick={() => { openFullscreenForActive(true) }}
               >
                 <CompareIcon />
               </button>
@@ -809,6 +928,29 @@ export function VisualQuestionPanel({
             <div className={css.body} data-question-scroll>
               {question.detail !== undefined && (
                 <div className={css.detail}><MarkdownText text={question.detail} labels={markdownLabels} /></div>
+              )}
+
+              {previewItems.length > 0 && (
+                <div className={css.narrowVisualBar}>
+                  <button
+                    type="button"
+                    className={css.narrowFullscreenBtn}
+                    onClick={() => { openFullscreenForActive(false) }}
+                  >
+                    <ExpandIcon />
+                    <span>{t('visual.openFullscreen')}</span>
+                  </button>
+                  {previewItems.length > 1 && (
+                    <button
+                      type="button"
+                      className={css.narrowCompareBtn}
+                      onClick={() => { openFullscreenForActive(true) }}
+                    >
+                      <CompareIcon />
+                      <span>{t('visual.compare')}</span>
+                    </button>
+                  )}
+                </div>
               )}
 
               {renderBodyContent()}
@@ -914,11 +1056,15 @@ export function VisualQuestionPanel({
           <div className={css.modalDialog}>
             <div className={css.modalHeader}>
               <div className={css.modalTitleBlock}>
-                <span className={css.modalTitle}>
-                  {lightbox.compare ? t('visual.compare') : activeLightboxItem.title}
+                <span className={css.visualPill}>
+                  <PrototypeBadgeIcon />
+                  {t('visual.badge')}
                 </span>
-                {!lightbox.compare && activeLightboxItem.visualPath && (
-                  <span className={css.pathCaption}>{activeLightboxItem.visualPath}</span>
+                <span className={css.modalTitle} title={question.question}>
+                  {question.question}
+                </span>
+                {questions.length > 1 && (
+                  <span className={css.progress}>{index + 1} / {questions.length}</span>
                 )}
               </div>
               <div className={css.modalActions}>
@@ -953,15 +1099,6 @@ export function VisualQuestionPanel({
                     {lightbox.compare ? t('visual.singleView') : t('visual.compare')}
                   </Button>
                 )}
-                {!lightbox.compare && activeLightboxItem.optionLabel !== undefined && !locked && (
-                  <Button
-                    variant={draft.selected.includes(activeLightboxItem.optionLabel) ? 'primary' : 'outline'}
-                    className={draft.selected.includes(activeLightboxItem.optionLabel) ? css.primary : css.button}
-                    onClick={() => { choose(activeLightboxItem.optionLabel!) }}
-                  >
-                    {draft.selected.includes(activeLightboxItem.optionLabel) ? t('visual.selected') : t('visual.selectOption')}
-                  </Button>
-                )}
                 <button
                   type="button"
                   className={css.iconButton}
@@ -974,25 +1111,15 @@ export function VisualQuestionPanel({
               </div>
             </div>
 
-            {!lightbox.compare && previewItems.length > 1 && (
-              <div className={css.tabBar} style={{ padding: '8px 16px', borderBottom: '1px solid var(--cfg-line)' }}>
-                {previewItems.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={clsx(css.tabButton, item.id === activeLightboxItem.id && css.tabButtonActive)}
-                    onClick={() => { setLightbox(curr => ({ activeId: item.id, compare: false, fitScale: curr?.fitScale ?? true })) }}
-                  >
-                    {item.title}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className={css.modalBody}>
-              {lightbox.compare ? (
+            {lightbox.compare ? (
+              <div className={clsx(css.modalBody, previewItems.length <= 3 && css.modalBodyCompareFill)}>
                 <div
-                  className={clsx(css.modalCompareGrid, previewItems.length <= 1 && css.modalCompareGridSingle)}
+                  className={clsx(
+                    css.modalCompareGrid,
+                    previewItems.length <= 1 && css.modalCompareGridSingle,
+                    previewItems.length <= 3 && css.modalCompareGridFill,
+                  )}
+                  style={{ '--compare-cols': String(Math.max(1, Math.min(previewItems.length, 3))) } as React.CSSProperties}
                   data-visual-compare="true"
                   data-visual-compare-scale={lightbox.fitScale ? 'fit' : 'native'}
                 >
@@ -1030,8 +1157,105 @@ export function VisualQuestionPanel({
                     )
                   })}
                 </div>
-              ) : (
-                <div className={css.modalSingle}>
+              </div>
+            ) : (
+              <div className={css.fsSingleShell} data-visual-single-workbench="true">
+                {hasOptions && (
+                  <>
+                    {/* Narrow (<720px): Full-width highlighted option strip */}
+                    <div className={css.fsTopOptionBar} role={isMulti ? 'group' : 'radiogroup'} aria-label={t('visual.optionsHeading')}>
+                      {options.map((opt, optIdx) => {
+                        const display = parseRecommendedLabel(opt.label)
+                        const isSelectedOpt = draft.selected.includes(opt.label)
+                        const isViewing = activeLightboxItem.id === `option-${String(optIdx)}`
+                        return (
+                          <button
+                            key={`fs-top-${opt.label}-${String(optIdx)}`}
+                            type="button"
+                            role={isMulti ? 'checkbox' : 'radio'}
+                            aria-checked={isSelectedOpt}
+                            className={clsx(
+                              css.fsTopOptionBtn,
+                              isViewing && css.fsTopOptionBtnViewing,
+                              isSelectedOpt && css.fsTopOptionBtnSelected,
+                            )}
+                            disabled={locked && !optionsHaveVisualsNow}
+                            onClick={() => { handleFullscreenPickOption(opt, optIdx) }}
+                          >
+                            {isMulti ? (
+                              <span className={clsx(css.tabCheck, isSelectedOpt && css.tabCheckChecked)} aria-hidden="true">
+                                {isSelectedOpt && <IconCheckOutlineRegular size={10} />}
+                              </span>
+                            ) : (
+                              <span className={clsx(css.tabRadio, isSelectedOpt && css.tabRadioChecked)} aria-hidden="true" />
+                            )}
+                            <span className={css.fsTopOptionLabel}>{display.label}</span>
+                            {isSelectedOpt && <span className={css.fsSelectedChip}>{t('visual.selected')}</span>}
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    {/* Wide (>=720px): Left 250px Prominent Option Sidebar */}
+                    <aside className={css.fsSidebar} aria-label={t('visual.optionsHeading')}>
+                      <div className={css.fsSidebarHeader}>
+                        <span className={css.fsSidebarHeading}>{t('visual.optionsHeading')}</span>
+                        <span className={css.progress}>{options.length}</span>
+                      </div>
+                      {question.detail !== undefined && (
+                        <div className={css.fsSidebarDetail}>
+                          <MarkdownText text={question.detail} variant="compact" labels={markdownLabels} />
+                        </div>
+                      )}
+                      <div className={css.fsOptionList} role={isMulti ? 'group' : 'radiogroup'}>
+                        {options.map((opt, optIdx) => {
+                          const display = parseRecommendedLabel(opt.label)
+                          const isSelectedOpt = draft.selected.includes(opt.label)
+                          const isViewing = activeLightboxItem.id === `option-${String(optIdx)}`
+                          return (
+                            <button
+                              key={`fs-side-${opt.label}-${String(optIdx)}`}
+                              type="button"
+                              role={isMulti ? 'checkbox' : 'radio'}
+                              aria-checked={isSelectedOpt}
+                              className={clsx(
+                                css.fsOptionCard,
+                                isViewing && css.fsOptionCardViewing,
+                                isSelectedOpt && css.fsOptionCardSelected,
+                              )}
+                              disabled={locked && !optionsHaveVisualsNow}
+                              onClick={() => { handleFullscreenPickOption(opt, optIdx) }}
+                            >
+                              <div className={css.fsOptionCardTop}>
+                                <div className={css.fsOptionTitleRow}>
+                                  {isMulti ? (
+                                    <span className={clsx(css.tabCheck, isSelectedOpt && css.tabCheckChecked)} aria-hidden="true">
+                                      {isSelectedOpt && <IconCheckOutlineRegular size={10} />}
+                                    </span>
+                                  ) : (
+                                    <span className={clsx(css.tabRadio, isSelectedOpt && css.tabRadioChecked)} aria-hidden="true" />
+                                  )}
+                                  <span className={css.fsOptionCardTitle}>{display.label}</span>
+                                </div>
+                                <div className={css.fsOptionBadges}>
+                                  {display.recommended && <span className={css.tabBadge}>{t('option.recommended')}</span>}
+                                  {isSelectedOpt && <span className={css.fsSelectedChip}>{t('visual.selected')}</span>}
+                                </div>
+                              </div>
+                              {opt.description !== undefined && (
+                                <div className={css.fsOptionCardDesc}>
+                                  <MarkdownText text={opt.description} variant="compact" labels={markdownLabels} />
+                                </div>
+                              )}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </aside>
+                  </>
+                )}
+
+                <div className={css.fsStage}>
                   {typeof activeLightboxItem.visual?.html === 'string' ? (
                     <iframe
                       className={css.iframe}
@@ -1046,8 +1270,55 @@ export function VisualQuestionPanel({
                     </div>
                   )}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
+
+            {/* Persistent Fullscreen Bottom Action Bar (Feedback + Submit directly in fullscreen!) */}
+            {review === undefined && (
+              <footer className={css.fsFooter}>
+                <div className={clsx(css.customRow, css.fsCustomRow, draft.custom !== '' && css.customRowActive)}>
+                  <span className={css.customIcon} aria-hidden="true">
+                    <IconEditOutlineRegular size={12} />
+                  </span>
+                  <textarea
+                    className={css.customInput}
+                    value={draft.custom}
+                    disabled={locked}
+                    rows={1}
+                    placeholder={t('visual.customPlaceholder')}
+                    aria-label={t('visual.customPlaceholder')}
+                    onChange={draftCustom}
+                    onKeyDown={continueFromCustom}
+                  />
+                </div>
+                <div className={css.footerActions}>
+                  {showLetAiDecide && (
+                    <button
+                      type="button"
+                      className={css.letAiDecideButton}
+                      disabled={busy !== null || !canSubmit}
+                      onClick={letAiDecide}
+                    >
+                      {letAiDecideLabel ?? t('action.letAiDecide')}
+                    </button>
+                  )}
+                  <Button variant="outline" className={css.button} disabled={busy !== null} onClick={skipQuestion}>
+                    {t('action.skip')}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    className={css.primary}
+                    aria-busy={busy === 'answer'}
+                    disabled={busy !== null || !answered(draft) || (index === questions.length - 1 && !canSubmit)}
+                    onClick={continueFlow}
+                  >
+                    {busy === 'answer'
+                      ? t('submitting')
+                      : index === questions.length - 1 ? t('submit') : t('action.next')}
+                  </Button>
+                </div>
+              </footer>
+            )}
           </div>
         </div>
       )}
