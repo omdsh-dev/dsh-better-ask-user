@@ -1,6 +1,6 @@
 {
   "name": "dsh-better-ask-user",
-  "version": "0.3.13",
+  "version": "0.3.14",
   "description": "Independent ask_user_question plugin: configurable wait, input-extended countdown, markdown/mobile card, native or default timeout behavior, and PTC deadline exemption.",
   "license": "Apache-2.0",
   "repository": {
@@ -35,7 +35,7 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "~3.20.0",
-    "dsh-better-ptc": "0.2.5"
+    "dsh-better-ptc": "^0.2.7"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",

@@ -40,6 +40,7 @@ function harness(projectionFirst, options = {}) {
     subscribe(fn) { questionSubscribers.add(fn); return () => questionSubscribers.delete(fn) },
   }
   const inboxFace = { getSnapshot: () => undefined, subscribe: () => () => {} }
+  const provided = new Map()
   const ctx = {
     ...(options.get === undefined ? {} : { get: options.get }),
     effect(start) {
@@ -50,7 +51,12 @@ function harness(projectionFirst, options = {}) {
     locale: { register: () => () => {} },
     slots: { inject: () => () => {}, register: () => () => {} },
     uiConversation: { events: { register() {} } },
-    reflect: { provide: () => () => {} },
+    reflect: {
+      provide: (name, value) => {
+        provided.set(name, value)
+        return () => { if (provided.get(name) === value) provided.delete(name) }
+      },
+    },
     uiSession: { registerPendingInteraction: () => pending => {
       seats.set(pending.key, pending)
       return () => seats.delete(pending.key)
@@ -87,6 +93,7 @@ function harness(projectionFirst, options = {}) {
   apply(ctx)
   return {
     pending: () => [...seats.values()][0],
+    service: (name) => provided.get(name),
     request: (better, nextOverride, requestQuestions = questions) => listener.call(
       owner,
       { questions: requestQuestions, wait: { callId: cardCallId, timed: true }, ...(requestAgent === undefined ? {} : { agent: requestAgent }), better },
@@ -203,4 +210,151 @@ test('delegates waterfall via next() when appCenterAskInterceptor claims the ses
     await pending.answer({ answers: [{ id: 'q', selected: ['B'] }] })
     assert.deepEqual(await normalPromise, { answers: [{ id: 'q', selected: ['B'] }] })
   } finally { await h.close() }
+})
+
+test('betterAskUserScope hot-switches session scope: delegates when downstream answers, falls back to vanilla official card when next() returns symbol', async () => {
+  const REMOTE_EVENT_NEXT = Symbol('api-gateway.remote-event.next')
+  const h = harness(true, { callId: 'call:scope:1' })
+  try {
+    const scope = h.service('betterAskUserScope')
+    assert.ok(scope, 'client must expose betterAskUserScope service')
+    assert.equal(scope.getSessionScopeFilter(), null)
+    assert.ok(h.pending(), 'default all scope publishes continued card')
+
+    // Restrict scope to exclude this session -> continued card stays answerable with vanilla defaults (better cleared)
+    scope.setSessionScopeFilter(id => id === 'app-center-only-session')
+    assert.equal(scope.isSessionInScope(sessionId), false)
+    const continuedCard = h.pending()
+    assert.ok(continuedCard, 'continued card remains answerable when ui-user-questions is disabled')
+    assert.equal(continuedCard.snapshot().waitMs, undefined)
+    assert.equal(continuedCard.snapshot().timeoutMode, undefined)
+
+    // Case 1: Downstream listener answers next() (non-symbol) -> return downstream answer directly
+    let nextCalls = 0
+    const officialAnswer = { answers: [{ id: 'q', selected: ['A'] }] }
+    const delegated = await h.request(
+      { waitMs: 9000, timeoutMode: 'default', defaultAnswer: officialAnswer },
+      async () => {
+        nextCalls += 1
+        return officialAnswer
+      },
+    )
+    assert.equal(nextCalls, 1)
+    assert.deepEqual(delegated, officialAnswer)
+
+    // Case 2: No downstream listener (ui-user-questions disabled -> next() returns REMOTE_EVENT_NEXT symbol)
+    // -> falls back to vanilla official card with better=undefined (no waitMs/auto-select/visual enhancements)
+    const visualQuestions = [{
+      id: 'q',
+      question: 'Pick',
+      visualPath: 'prototypes/a.html',
+      visual: { path: 'prototypes/a.html', html: '<h1>A</h1>' },
+      options: [
+        { label: 'A', visualPath: 'prototypes/a.html', visual: { path: 'prototypes/a.html', html: '<h1>A</h1>' } },
+        { label: 'B' },
+      ],
+    }]
+    const hVanilla = harness(false, { callId: 'call:scope:vanilla' })
+    try {
+      const vanillaScope = hVanilla.service('betterAskUserScope')
+      vanillaScope.setSessionScopeFilter(id => id === 'app-center-only-session')
+      let vanillaNextCalls = 0
+      const pendingPromise = hVanilla.request(
+        { waitMs: 9000, timeoutMode: 'default', defaultAnswer: { answers: [{ id: 'q', selected: ['B'] }], autoSelected: true } },
+        async () => {
+          vanillaNextCalls += 1
+          return REMOTE_EVENT_NEXT
+        },
+        visualQuestions,
+      )
+      await Promise.resolve()
+      await Promise.resolve()
+      assert.equal(vanillaNextCalls, 1)
+      const vanillaCard = hVanilla.pending()
+      assert.ok(vanillaCard, 'falls back to vanilla card when next() returns symbol')
+      assert.equal(vanillaCard.hasVisual, false, 'vanilla fallback strips visual enhancements')
+      assert.equal(vanillaCard.snapshot().waitMs, undefined, 'vanilla fallback clears Better Ask waitMs')
+      assert.equal(vanillaCard.snapshot().timeoutMode, 'native', 'vanilla fallback forces native timeout mode')
+      // Native timeout must reject with ASK_TIMED_OUT instead of auto-selecting defaultAnswer
+      const observed = pendingPromise.then(value => ({ value }), error => ({ error }))
+      vanillaCard.timeout()
+      const outcome = await observed
+      assert.equal(outcome.error?.code, 'ASK_TIMED_OUT')
+    } finally {
+      await hVanilla.close()
+    }
+
+    // Hot-switch back to null ('all') -> session is back in scope immediately
+    scope.setSessionScopeFilter(null)
+    assert.equal(scope.isSessionInScope(sessionId), true)
+    assert.ok(h.pending())
+
+    assert.throws(() => scope.setSessionScopeFilter('invalid'), TypeError)
+  } finally { await h.close() }
+})
+
+test('external betterAskScope provider and appCenterAskInterceptor.shouldUseBetterAsk delegate via next()', async () => {
+  let allow = false
+  const listeners = new Set()
+  const h = harness(false, {
+    callId: 'call:ext-scope:1',
+    get: name => name === 'betterAskScope'
+      ? {
+          shouldHandle: (id, req) => allow || Boolean(req?.better),
+          subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn) },
+        }
+      : undefined,
+  })
+  try {
+    // Without request.better and allow=false -> delegates to official ui-user-questions
+    let nextCalls = 0
+    const res = await h.request(undefined, async () => {
+      nextCalls += 1
+      return { answers: [{ id: 'q', selected: ['A'] }] }
+    })
+    assert.equal(nextCalls, 1)
+    assert.deepEqual(res, { answers: [{ id: 'q', selected: ['A'] }] })
+    assert.equal(h.pending(), undefined)
+
+    // With request.better present -> handled by better-ask-user
+    const handled = h.request({ waitMs: 5000, timeoutMode: 'native' })
+    await Promise.resolve()
+    const pending = h.pending()
+    assert.ok(pending)
+    await pending.answer({ answers: [{ id: 'q', selected: ['B'] }] })
+    assert.deepEqual(await handled, { answers: [{ id: 'q', selected: ['B'] }] })
+
+    // External notify when allow flips true + projection exists
+    allow = true
+    h.project()
+    for (const fn of listeners) fn()
+    assert.ok(h.pending())
+  } finally { await h.close() }
+
+  // Also verify appCenterAskInterceptor.shouldUseBetterAsk delegates cleanly
+  let allowViaInterceptor = false
+  const h2 = harness(false, {
+    callId: 'call:int-scope:1',
+    get: name => name === 'appCenterAskInterceptor'
+      ? { claims: () => false, shouldUseBetterAsk: () => allowViaInterceptor }
+      : undefined,
+  })
+  try {
+    let nextCalls = 0
+    const res = await h2.request(undefined, async () => {
+      nextCalls += 1
+      return { answers: [{ id: 'q', selected: ['A'] }] }
+    })
+    assert.equal(nextCalls, 1)
+    assert.deepEqual(res, { answers: [{ id: 'q', selected: ['A'] }] })
+    assert.equal(h2.pending(), undefined)
+
+    allowViaInterceptor = true
+    const handled = h2.request({ waitMs: 5000, timeoutMode: 'native' })
+    await Promise.resolve()
+    const pending = h2.pending()
+    assert.ok(pending)
+    await pending.answer({ answers: [{ id: 'q', selected: ['B'] }] })
+    assert.deepEqual(await handled, { answers: [{ id: 'q', selected: ['B'] }] })
+  } finally { await h2.close() }
 })

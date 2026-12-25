@@ -28,7 +28,13 @@ export {
   VISUAL_REQUIRED_ERROR_MESSAGE,
 }
 export type { ResolvedVisual, ResolveVisualOptions, VisualLayout } from './visual.js'
-export type { BetterAskUserService, VisualModeOptions } from './visual-mode.js'
+export type {
+  BetterAskUserService,
+  PtcExemptionContext,
+  PtcScopeFilter,
+  SessionScopeFilter,
+  VisualModeOptions,
+} from './visual-mode.js'
 
 export const name = 'dsh-better-ask-user'
 export const inject = ['agents', 'tools', 'userQuestions']
@@ -51,10 +57,10 @@ export function apply(ctx: Context, config: unknown = {}) {
   const readConfig = () => snapshotConfig(config)
   mountSettings(ctx)
   mountLegacyMigration(ctx)
-  mountPtcExemption(ctx)
   mountVisualHttpRoute(ctx)
 
   const visualMode = new VisualModeRegistry(ctx)
+  mountPtcExemption(ctx, ptcCtx => visualMode.shouldExemptPtc(ptcCtx))
   const disposeService = typeof (ctx as { reflect?: { provide?: unknown } }).reflect?.provide === 'function'
     ? ctx.reflect.provide('betterAskUser', visualMode)
     : undefined
@@ -97,17 +103,24 @@ export function apply(ctx: Context, config: unknown = {}) {
     }))
   }
 
-  function refreshVisualRegistrations() {
-    for (const state of states.values()) {
-      if (state.base === undefined) continue
-      const nextSignature = visualModeSignature(visualMode, state.agent)
-      if (nextSignature !== state.visualSignature) {
-        register(state)
-      }
+  function syncAgent(state: AgentState) {
+    if (!visualMode.isAgentInScope(state.agent)) {
+      cleanup(state)
+      return
+    }
+    const nextSignature = visualModeSignature(visualMode, state.agent)
+    if (state.askDispose === undefined || nextSignature !== state.visualSignature) {
+      register(state)
     }
   }
 
-  const stopVisualWatch = visualMode.onChange(refreshVisualRegistrations)
+  function refreshRegistrations() {
+    for (const state of states.values()) {
+      syncAgent(state)
+    }
+  }
+
+  const stopVisualWatch = visualMode.onChange(refreshRegistrations)
 
   function setup(agent: Agent) {
     if (states.has(agent)) return states.get(agent)
@@ -119,13 +132,14 @@ export function apply(ctx: Context, config: unknown = {}) {
       askDispose: undefined,
     }
     states.set(agent, state)
-    register(state)
+    syncAgent(state)
     return state
   }
 
   function cleanup(state: AgentState) {
     state.askDispose?.()
     state.askDispose = undefined
+    state.visualSignature = undefined
   }
 
   ctx.on('agent/created', ({ agent }): undefined => { setup(agent) })

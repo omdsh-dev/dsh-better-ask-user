@@ -19,6 +19,20 @@ export interface VisualModeOptions {
   descriptionHint?: string
 }
 
+/** Predicate deciding whether dsh-better-ask-user shadows `ask_user_question` for a given Agent. */
+export type SessionScopeFilter = (agent: Agent) => boolean
+
+/** Context passed to optional PTC deadline exemption predicates. */
+export interface PtcExemptionContext {
+  toolName?: string
+  spec?: unknown
+  bindings?: unknown[]
+  sessionId?: string
+}
+
+/** Predicate deciding whether `ask_user_question` PTC deadline exemption applies for a run/call. */
+export type PtcScopeFilter = (context?: PtcExemptionContext) => boolean
+
 /** Public Cordis service exposed as `ctx.betterAskUser`. */
 export interface BetterAskUserService {
   /**
@@ -42,6 +56,27 @@ export interface BetterAskUserService {
   isVisualRequired(agent: Agent | undefined): boolean
   /** Active visual mode options for the given Agent, or undefined when inactive. */
   getVisualMode(agent: Agent | undefined): VisualModeOptions | undefined
+  /**
+   * Set a dynamic runtime filter controlling which Agents receive the `dsh-better-ask-user`
+   * shadow tool. Pass `null` to restore default global `'all'` behavior.
+   * Existing live Agents are refreshed immediately without restarting DSH.
+   */
+  setSessionScopeFilter(filter: SessionScopeFilter | null): void
+  /** Read the active session scope filter, or `null` when all Agents are in scope. */
+  getSessionScopeFilter(): SessionScopeFilter | null
+  /** Whether the given Agent is currently in scope for `dsh-better-ask-user`. */
+  isAgentInScope(agent: Agent | undefined): boolean
+  /**
+   * Optional dynamic predicate gating `ask_user_question`'s PTC deadline exemption
+   * (in addition to `betterPtc`'s own global scope filter). Pass `null` to defer fully to `betterPtc`.
+   */
+  setPtcScopeFilter(filter: PtcScopeFilter | null): void
+  /** Read the active PTC scope filter for `ask_user_question`, or `null`. */
+  getPtcScopeFilter(): PtcScopeFilter | null
+  /** Evaluate whether `ask_user_question` PTC exemption is allowed under this service's PTC filter. */
+  shouldExemptPtc(context?: PtcExemptionContext): boolean
+  /** Force immediate re-evaluation of scope and visual registrations for all live Agents. */
+  refreshAgents(): void
   /** Resolve and safely read a local HTML prototype file using the plugin's security rules. */
   resolveVisual(visualPath: string, options?: ResolveVisualOptions | string): Promise<ResolvedVisual>
 }
@@ -155,6 +190,8 @@ export class VisualModeRegistry implements BetterAskUserService {
   readonly #agents = new WeakMap<object, VisualModeOptions>()
   readonly #changeListeners = new Set<() => void>()
   readonly #stopGlobalListener: () => void
+  #sessionScopeFilter: SessionScopeFilter | null = null
+  #ptcScopeFilter: PtcScopeFilter | null = null
 
   constructor(rootCtx: Context) {
     this.#rootCtx = rootCtx
@@ -171,6 +208,44 @@ export class VisualModeRegistry implements BetterAskUserService {
 
   #notify(): void {
     for (const listener of [...this.#changeListeners]) listener()
+  }
+
+  setSessionScopeFilter(filter: SessionScopeFilter | null): void {
+    if (filter !== null && typeof filter !== 'function') {
+      throw new TypeError('betterAskUser.setSessionScopeFilter requires a function or null')
+    }
+    this.#sessionScopeFilter = filter
+    this.#notify()
+  }
+
+  getSessionScopeFilter(): SessionScopeFilter | null {
+    return this.#sessionScopeFilter
+  }
+
+  isAgentInScope(agent: Agent | undefined): boolean {
+    if (this.#sessionScopeFilter === null) return true
+    if (agent === undefined || agent === null || typeof agent !== 'object') return false
+    return Boolean(this.#sessionScopeFilter(agent))
+  }
+
+  setPtcScopeFilter(filter: PtcScopeFilter | null): void {
+    if (filter !== null && typeof filter !== 'function') {
+      throw new TypeError('betterAskUser.setPtcScopeFilter requires a function or null')
+    }
+    this.#ptcScopeFilter = filter
+  }
+
+  getPtcScopeFilter(): PtcScopeFilter | null {
+    return this.#ptcScopeFilter
+  }
+
+  shouldExemptPtc(context?: PtcExemptionContext): boolean {
+    if (this.#ptcScopeFilter === null) return true
+    return Boolean(this.#ptcScopeFilter(context))
+  }
+
+  refreshAgents(): void {
+    this.#notify()
   }
 
   requireVisualForPreset(presetId: string, options: VisualModeOptions = {}): () => void {
@@ -241,6 +316,8 @@ export class VisualModeRegistry implements BetterAskUserService {
     this.#stopGlobalListener()
     this.#presets.clear()
     this.#changeListeners.clear()
+    this.#sessionScopeFilter = null
+    this.#ptcScopeFilter = null
   }
 }
 

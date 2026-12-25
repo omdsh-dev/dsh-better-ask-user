@@ -31,8 +31,11 @@ import {
   createWaterfallRequest,
   PendingQuestion,
   type BetterAskConfig,
+  type BetterAskUserClientScopeService,
   type BetterAskUserEmbedService,
+  type ClientSessionScopeFilter,
   type EmbeddedQuestionPanelProps,
+  type ExternalBetterAskScopeProvider,
   type QuestionCardSnapshot,
   type QuestionComposerProps,
   type QuestionRpcChannel,
@@ -50,8 +53,11 @@ import { hasVisualQuestion, VisualCache } from './visual.ts'
 // PendingQuestion is re-exported as the runtime class below; repeating it in
 // this type-only list collides as a duplicate identifier (TS2300).
 export type {
+  BetterAskUserClientScopeService,
   BetterAskUserEmbedService,
+  ClientSessionScopeFilter,
   EmbeddedQuestionPanelProps,
+  ExternalBetterAskScopeProvider,
   PlanReview,
   QuestionAnswer,
   QuestionComposerProps,
@@ -102,6 +108,26 @@ interface QuestionCard {
   readonly trackRequest: (completion: Promise<void>) => () => void
   /** Whether the forwarded request is still opening or waiting for settlement. */
   readonly hasRequest: () => boolean
+}
+
+/** Strip visual HTML prototype metadata when falling back to vanilla official question rendering. */
+function stripVisualFields(questions: readonly AskUserQuestionItem[]): readonly AskUserQuestionItem[] {
+  if (!hasVisualQuestion(questions)) return questions
+  return questions.map((q) => {
+    const copy = { ...(q as unknown as Record<string, unknown>) }
+    delete copy.visual
+    delete copy.visualPath
+    delete copy.visualLayout
+    if (Array.isArray(q.options)) {
+      copy.options = q.options.map((opt) => {
+        const optCopy = { ...(opt as unknown as Record<string, unknown>) }
+        delete optCopy.visual
+        delete optCopy.visualPath
+        return optCopy
+      })
+    }
+    return copy as unknown as AskUserQuestionItem
+  })
 }
 
 /**
@@ -193,16 +219,21 @@ class QuestionCards {
     questions: readonly AskUserQuestionItem[],
     callId: ToolCallId | undefined,
     settings?: BetterAskConfig,
+    options?: { hydrateVisual?: boolean },
   ): QuestionCard {
+    const hydrateVisual = options?.hydrateVisual !== false
+    const effectiveQuestions = hydrateVisual ? questions : stripVisualFields(questions)
     if (callId !== undefined) {
-      if (hasVisualQuestion(questions)) {
-        this.#visualCache.remember(sessionId, callId, questions)
+      if (hydrateVisual && hasVisualQuestion(effectiveQuestions)) {
+        this.#visualCache.remember(sessionId, callId, effectiveQuestions)
       }
-      const hydrated = this.#visualCache.hydrate(sessionId, callId, questions)
+      const hydrated = hydrateVisual
+        ? this.#visualCache.hydrate(sessionId, callId, effectiveQuestions)
+        : effectiveQuestions
       const existing = this.byCallId(sessionId, callId)
       if (existing !== undefined) {
         let updated = false
-        if (hasVisualQuestion(hydrated)) {
+        if (hydrateVisual && hasVisualQuestion(hydrated)) {
           existing.pending.mergeQuestions(hydrated)
           updated = true
         }
@@ -215,7 +246,7 @@ class QuestionCards {
       }
       return this.#create(new PendingQuestion(sessionId, hydrated, callId, () => this.keysFor(sessionId), undefined, settings))
     }
-    return this.#create(new PendingQuestion(sessionId, questions, callId, () => this.keysFor(sessionId), undefined, settings))
+    return this.#create(new PendingQuestion(sessionId, effectiveQuestions, callId, () => this.keysFor(sessionId), undefined, settings))
   }
 
   /** Publish one carrier into the composer seat and register the card that owns it. */
@@ -318,6 +349,63 @@ class QuestionCards {
   }
 }
 
+interface AppCenterAskInterceptorLike {
+  claims?: (sessionId: string) => boolean
+  shouldUseBetterAsk?: (sessionId: string, request?: unknown) => boolean
+  isBetterAskEnabled?: (sessionId: string, request?: unknown) => boolean
+}
+
+function createClientScopeController(
+  ctx: ClientContext,
+  onScopeChange: () => void,
+): BetterAskUserClientScopeService {
+  let localFilter: ClientSessionScopeFilter | null = null
+
+  const isSessionInScope = (sessionId: string, request?: unknown): boolean => {
+    if (localFilter !== null && !localFilter(sessionId, request)) {
+      return false
+    }
+    const external = (ctx as { get?: (name: string) => unknown }).get?.('betterAskScope') as
+      ExternalBetterAskScopeProvider | undefined
+    if (external !== undefined) {
+      if (typeof external.shouldHandle === 'function' && !external.shouldHandle(sessionId, request)) {
+        return false
+      }
+      if (typeof external.isSessionInScope === 'function' && !external.isSessionInScope(sessionId, request)) {
+        return false
+      }
+    }
+    const interceptor = (ctx as { get?: (name: string) => unknown }).get?.('appCenterAskInterceptor') as
+      AppCenterAskInterceptorLike | undefined
+    if (interceptor !== undefined) {
+      if (typeof interceptor.shouldUseBetterAsk === 'function' && !interceptor.shouldUseBetterAsk(sessionId, request)) {
+        return false
+      }
+      if (typeof interceptor.isBetterAskEnabled === 'function' && !interceptor.isBetterAskEnabled(sessionId, request)) {
+        return false
+      }
+    }
+    return true
+  }
+
+  return {
+    setSessionScopeFilter(filter: ClientSessionScopeFilter | null): void {
+      if (filter !== null && typeof filter !== 'function') {
+        throw new TypeError('betterAskUserScope.setSessionScopeFilter requires a function or null')
+      }
+      localFilter = filter
+      onScopeChange()
+    },
+    getSessionScopeFilter(): ClientSessionScopeFilter | null {
+      return localFilter
+    },
+    isSessionInScope,
+    refresh(): void {
+      onScopeChange()
+    },
+  }
+}
+
 /** Present one forwarded request through its card until the waterfall settles. */
 async function answerQuestion(
   ctx: ClientContext,
@@ -325,6 +413,7 @@ async function answerQuestion(
   request: ClientQuestionRequest,
   next: ClientQuestionNext,
   cards: QuestionCards,
+  scope: BetterAskUserClientScopeService,
 ): Promise<ClientQuestionAnswer> {
   const sessionId = ctx.sessions.scopeOf(owner)
     ?? (request.agent === undefined ? undefined : ctx.sessions.scopeOf(request.agent as unknown as ClientContext))
@@ -337,13 +426,29 @@ async function answerQuestion(
   const callId = request.wait?.callId
   // Yield to an active App Center Creation Studio surface that explicitly claims this session.
   const interceptor = (ctx as { get?: (name: string) => unknown }).get?.('appCenterAskInterceptor') as
-    { claims?: (sessionId: string) => boolean } | undefined
+    AppCenterAskInterceptorLike | undefined
   if (interceptor?.claims?.(String(sessionId)) === true) {
     if (callId !== undefined) cards.rememberVisual(sessionId, callId, request.questions)
     return next()
   }
-  const better = (request as { better?: BetterAskConfig }).better
-  const card = cards.ensure(sessionId, request.questions, callId, better)
+  // When this session is outside Better Ask scope:
+  // 1. Give any downstream listener (e.g. official ui-user-questions) first crack via next().
+  // 2. If next() returns a non-symbol answer, a downstream listener handled it -> return it.
+  // 3. If next() returns the end-of-chain symbol (e.g. ui-user-questions is disabled),
+  //    fall back cleanly to vanilla official rendering with better = undefined and no visual enhancements.
+  const inScope = scope.isSessionInScope(String(sessionId), request)
+  if (!inScope) {
+    const delegated = await next()
+    if (typeof delegated !== 'symbol') {
+      return delegated
+    }
+  }
+  const better = inScope ? (request as { better?: BetterAskConfig }).better : undefined
+  const effectiveQuestions = inScope ? request.questions : stripVisualFields(request.questions)
+  const card = cards.ensure(sessionId, effectiveQuestions, callId, better, { hydrateVisual: inScope })
+  if (!inScope) {
+    card.pending.configure({})
+  }
   const claimLifetime = new AbortController()
   const claimSignal = request.signal === undefined ? claimLifetime.signal
     : AbortSignal.any([claimLifetime.signal, request.signal])
@@ -412,7 +517,11 @@ async function answerQuestion(
  * Mirror answerable calls onto cards. A submitted reply in the durable Inbox
  * removes the editable card until the reply is admitted or discarded.
  */
-function publishContinuedQuestions(ctx: ClientContext, cards: QuestionCards): () => void {
+function publishContinuedQuestions(
+  ctx: ClientContext,
+  cards: QuestionCards,
+  scope: BetterAskUserClientScopeService,
+): { reconcile: () => void; dispose: () => void } {
   const sessions = ctx.sessions
   const stopProjections = new Map<SessionId, () => void>()
 
@@ -459,18 +568,35 @@ function publishContinuedQuestions(ctx: ClientContext, cards: QuestionCards): ()
       }
     }
     for (const { sessionId, row } of rows.values()) {
+      const inScope = scope.isSessionInScope(String(sessionId))
       if (row.state === 'continued') {
-        const card = cards.ensure(sessionId, row.questions, row.callId)
+        const card = cards.ensure(
+          sessionId,
+          inScope ? row.questions : stripVisualFields(row.questions),
+          row.callId,
+          undefined,
+          { hydrateVisual: inScope },
+        )
+        if (!inScope) {
+          card.pending.configure({})
+        }
         card.pending.attachRpc(rpcFor(sessionId, row.callId))
         card.pending.setState('continued')
         continue
       }
-      cards.byCallId(sessionId, row.callId)?.pending.setState('open')
+      const existing = cards.byCallId(sessionId, row.callId)
+      if (existing !== undefined) {
+        if (!inScope) existing.pending.configure({})
+        existing.pending.setState('open')
+      }
     }
     for (const card of cards.values()) {
       // A review card's call already settled, so the projection no longer lists it as answerable.
+      if (card.pending.review !== undefined) continue
+      if (!scope.isSessionInScope(String(card.pending.sessionId))) {
+        card.pending.configure({})
+      }
       if (card.pending.callId === undefined
-        || card.pending.review !== undefined
         || rows.has(card.pending.key)
         || card.hasRequest()
         || card.pending.hasWaterfall()) continue
@@ -480,10 +606,39 @@ function publishContinuedQuestions(ctx: ClientContext, cards: QuestionCards): ()
 
   reconcile()
   const stopList = sessions.list.subscribe(reconcile)
-  return () => {
-    stopList()
-    for (const stop of stopProjections.values()) stop()
-    stopProjections.clear()
+  let stopExternal: (() => void) | undefined
+  const attachExternal = (provider: ExternalBetterAskScopeProvider | undefined): void => {
+    stopExternal?.()
+    stopExternal = typeof provider?.subscribe === 'function'
+      ? provider.subscribe(reconcile)
+      : undefined
+    reconcile()
+  }
+  const initialExternal = (ctx as { get?: (name: string) => unknown }).get?.('betterAskScope') as
+    ExternalBetterAskScopeProvider | undefined
+  if (initialExternal !== undefined) {
+    attachExternal(initialExternal)
+  }
+  if (typeof (ctx as { inject?: unknown }).inject === 'function') {
+    ctx.inject(['betterAskScope' as never], (scopeCtx: ClientContext) => {
+      const provided = (scopeCtx as { get?: (name: string) => unknown }).get?.('betterAskScope') as
+        ExternalBetterAskScopeProvider | undefined
+      attachExternal(provided)
+      scopeCtx.effect(() => () => {
+        stopExternal?.()
+        stopExternal = undefined
+        reconcile()
+      }, 'better-ask-user: external scope subscription')
+    })
+  }
+  return {
+    reconcile,
+    dispose: () => {
+      stopExternal?.()
+      stopList()
+      for (const stop of stopProjections.values()) stop()
+      stopProjections.clear()
+    },
   }
 }
 
@@ -659,7 +814,18 @@ export function apply(ctx: ClientContext): void {
     EmbeddedQuestionPanel,
   } satisfies BetterAskUserEmbedService)
   ctx.effect(() => disposeEmbed, 'better-ask-user: inline embed service')
-  ctx.effect(() => publishContinuedQuestions(ctx, cards), 'ui-user-questions: continued questions')
+  let reconcileContinued: (() => void) | undefined
+  const scope = createClientScopeController(ctx, () => { reconcileContinued?.() })
+  const disposeScope = ctx.reflect.provide('betterAskUserScope', scope)
+  ctx.effect(() => disposeScope, 'better-ask-user: client scope service')
+  ctx.effect(() => {
+    const continued = publishContinuedQuestions(ctx, cards, scope)
+    reconcileContinued = continued.reconcile
+    return () => {
+      if (reconcileContinued === continued.reconcile) reconcileContinued = undefined
+      continued.dispose()
+    }
+  }, 'ui-user-questions: continued questions')
   ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
     name: 'tool.call.toolview',
     key: 'ask_user_question',
@@ -693,7 +859,7 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
   }, QuestionReplyView))
   ctx.remote.$on('user-questions/request', function (this: ClientContext, request: ClientQuestionRequest, next: ClientQuestionNext) {
-    return answerQuestion(ctx, this, request, next, cards)
+    return answerQuestion(ctx, this, request, next, cards, scope)
   })
 }
 

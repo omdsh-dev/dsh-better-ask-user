@@ -672,9 +672,36 @@ export interface BetterAskUserEmbedService {
   EmbeddedQuestionPanel: ComponentType<EmbeddedQuestionPanelProps>
 }
 
+/** Predicate deciding whether the dsh-better-ask-user client handles a session/request. */
+export type ClientSessionScopeFilter = (sessionId: string, request?: unknown) => boolean
+
+/** Optional external scope provider registered by a sibling plugin (e.g. App Center) as `betterAskScope`. */
+export interface ExternalBetterAskScopeProvider {
+  /** Return false to yield to official ui-user-questions via next() and skip continued cards. */
+  shouldHandle?: (sessionId: string, request?: unknown) => boolean
+  /** Alias for shouldHandle. */
+  isSessionInScope?: (sessionId: string, request?: unknown) => boolean
+  /** Optional subscription notifying when scope rules change so cards reconcile live. */
+  subscribe?: (listener: () => void) => () => void
+}
+
+/** Client Cordis service exposed as `ctx.betterAskUserScope` for hot-switching client scope at runtime. */
+export interface BetterAskUserClientScopeService {
+  /** Set a dynamic session scope filter (`null` restores default `'all'` behavior). */
+  setSessionScopeFilter(filter: ClientSessionScopeFilter | null): void
+  /** Read the active local scope filter (`null` when handling all sessions). */
+  getSessionScopeFilter(): ClientSessionScopeFilter | null
+  /** Evaluate whether a session (and optional live request) is currently in scope for Better Ask. */
+  isSessionInScope(sessionId: string, request?: unknown): boolean
+  /** Trigger immediate reconciliation of active/continued cards after scope state changes. */
+  refresh(): void
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     betterAskUserEmbed?: BetterAskUserEmbedService
+    betterAskUserScope?: BetterAskUserClientScopeService
+    betterAskScope?: ExternalBetterAskScopeProvider
   }
 }
 

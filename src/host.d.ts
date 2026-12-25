@@ -35,7 +35,27 @@ declare module '@deepseek-ai/cordis' {
       configure(options: { auto: boolean }, fiber: Context['fiber']): () => void
     }
     betterPtc?: {
-      register(name: string): () => void
+      register(
+        name: string,
+        options?: {
+          shouldExempt?: (context?: {
+            toolName?: string
+            spec?: unknown
+            bindings?: unknown[]
+            sessionId?: string
+          }) => boolean
+        },
+      ): () => void
+      setScopeFilter?(
+        predicate: ((context: {
+          toolName?: string
+          spec?: unknown
+          bindings?: unknown[]
+          sessionId?: string
+        }) => boolean) | null,
+      ): void
+      setGlobalEnabled?(enabled: boolean): void
+      isExemptAllowed?(toolName: string, spec?: unknown): boolean
     }
     betterAskUser?: BetterAskUserService
     betterAskUserVisualMode?: boolean | VisualModeOptions
