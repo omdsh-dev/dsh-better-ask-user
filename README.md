@@ -8,41 +8,37 @@
 <h1 align="center">dsh-better-ask-user</h1>
 
 <p align="center">
-  <strong>让 Agent 向你提问变得清晰、可控、不催命，同时支持可交互 HTML 原型全屏确认并死守人工审批底线。</strong><br>
-  Markdown 与移动端友好卡片 · 可视化 HTML 原型 100% 全屏工作台与并排对比 · 实时倒计时与输入续期 · 可选超时默认项 · 计划审批永不自动通过。
+  <strong>让 Agent 提问清晰、可控、不催命，支持 HTML 原型全屏确认并死守人工审批底线。</strong>
 </p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-better-ask-user"><img src="https://img.shields.io/npm/v/dsh-better-ask-user.svg" alt="npm 版本"></a>
   <a href="LICENSE"><img alt="Apache-2.0" src="https://img.shields.io/github/license/omdsh-dev/dsh-better-ask-user?color=blue"></a>
-  <a href="package.json"><img alt="DSH 0.3.0-rc.1" src="https://img.shields.io/badge/DSH-0.3.0--rc.1-246FA3"></a>
+  <a href="package.json"><img alt="DSH 0.3.x" src="https://img.shields.io/badge/DSH-0.3.x-246FA3"></a>
   <a href="https://github.com/omdsh-dev/dsh-better-dsh"><img alt="Part of Better DSH" src="https://img.shields.io/badge/part%20of-dsh--better--dsh-246FA3"></a>
 </p>
 
 <p align="center">
-  <a href="#它能带来什么">核心价值</a> ·
-  <a href="#两套清晰的等待与安全边界">等待与边界</a> ·
-  <a href="#快速开始">快速开始</a> ·
-  <a href="#常用设置">设置</a> ·
-  <a href="#常见问题">排查</a> ·
-  <a href="#开发">开发</a>
+  <a href="#快速开始">快速开始</a> · <a href="#工作机制">工作机制</a> · <a href="#关键配置">关键配置</a> · <a href="#许可">许可</a>
 </p>
 
----
+> [!TIP]
+> 本插件是 **[Better DSH](https://github.com/omdsh-dev/dsh-better-dsh)（`dsh-better-dsh`）** 套件的一部分。支持单独安装（自动带入共享依赖 `dsh-better-ptc`），**推荐安装完整 Better DSH 套件**（请勿同时显式安装本插件与 `dsh-better-dsh`）。
 
-## 它能带来什么
+## 快速开始
 
-- **打字打一半不再突然超时**：卡片内实时展示等待进度与剩余时间；只要你正在填写说明或切换选项，倒计时会自动续期，不会催命打断你的思路。
-- **好读、好按、移动端同样顺手**：问题与选项支持完整的 Markdown 排版（代码块、强调、列表等），提供键盘快捷键操作，在窄屏与移动端自动重排并保证大触控热区。
-- **无人值守时也能按你的规则推进**：支持对「普通会话」与「Goal 长期目标」分别配置超时后的处理方式——你可以选择挂起等你回来补答（默认），也可以选择超时后自动采用推荐默认项继续执行。
-- **死守关键变更的人工审批底线**：`plan-review` / `exit_plan_mode` 计划审批始终无限期等待人工决策，**绝不自动批准**，不受普通提问超时设置影响。
-- **可视化 HTML 原型问答与 100% 全屏工作台**：支持通过本地 `.html` / `.htm` 路径（`visualPath`，经 Host `realpath` 防逃逸与 256 KiB 校验后在沙盒 `<iframe>` 渲染）展示可交互原型：
-  - **桌面内联单图预览 + 窄屏自适应**：多选项自动以选项作为一级切换 Tab（避免重复选择列表）；宽屏内联单图预览不裁切，`< 560px` 手机与小浮窗自动切换紧凑摘要卡一键进全屏。
-  - **100% 全屏交互工作台**：点击展开或并排对比即铺满全视口——桌面宽屏采用「左侧 260px 醒目方案卡栏 + 右侧全高 HTML 画布」，`< 720px` 窄屏切换为「顶部等分铺满的高亮方案切换条 + 下方画布」；并排对比支持「适配视图 / 原始比例 1:1」切换，底部通栏可直接填写意见并确认提交。
-  - **按预设强制视觉模式 & 嵌入服务**：提供 `dsh-better-ask-user/visual-mode` 子入口（`ctx.betterAskUser.requireVisualForPreset`）仅对指定预设强制要求 HTML 原型，并通过 `betterAskUserEmbed` 支持外部面板内联复用。
-- **PTC 模式下同样完整生效**：配合共享依赖 [dsh-better-ptc](https://github.com/omdsh-dev/dsh-better-ptc)，在 `run_code` 脚本中向你提问时会自动冻结脚本计时，等你从容回答。
+```sh
+# 推荐：安装 Better DSH 全家桶（已包含本插件）
+dsh plugin --profile <profile> add dsh-better-dsh
+# 或单独安装本插件
+dsh plugin --profile <profile> add dsh-better-ask-user
+```
 
-## 两套清晰的等待与安全边界
+安装或升级后请**完整重启对应 profile / Desktop 桌面端**以重建客户端模块图。
+
+## 工作机制
+
+区分「可配置超时的普通提问」与「永不自动通过的计划审批」，兼顾无人值守推进与人工审批底线。
 
 <p align="center">
   <picture>
@@ -51,52 +47,38 @@
   </picture>
 </p>
 
-- **普通提问（`ask_user_question`）**：你可以选择限时等待（默认 `120` 秒，支持 `30s / 2m / 5m / 10m` 快捷档或自定义秒数）或无期限等待；即使限时超时转入挂起态，你依然可以随时回到卡片补答，回答会自动送回会话。
-- **计划审批（`plan-review`）**：永远等待你明确批准或拒绝；历史提问与审批记录均可直接在对话记录里回看。
+| 能力 | 机制与体验 |
+| --- | --- |
+| **交互式提问卡片** | Markdown 排版、键盘快捷键、移动端大触控重排；实时倒计时，输入或切换选项时自动续期 |
+| **HTML 原型工作台** | 通过 `visualPath`（`realpath` 防逃逸 + 256 KiB 校验）沙盒渲染，支持 100% 全屏工作台、1:1 / 适配并排对比与窄屏摘要卡 |
+| **计划审批底线** | `plan-review` / `exit_plan_mode` 始终无限期等待人工决策，**绝不自动批准**，不受普通超时设置影响 |
+| **PTC 嵌套豁免** | 联动 [dsh-better-ptc](https://github.com/omdsh-dev/dsh-better-ptc)，在 `run_code` 内发起提问时自动冻结脚本计时器 |
 
-## 快速开始
+## 关键配置
 
-验收基线为 **DSH `0.3.0-rc.1`**。可单独安装（自动带入共享依赖 `dsh-better-ptc`），也可随 [Better DSH](https://github.com/omdsh-dev/dsh-better-dsh) 整套安装：
-
-```sh
-# 单独安装本插件
-dsh plugin --profile <profile> add dsh-better-ask-user
-
-# 或安装 Better DSH 全家桶（已包含本插件）
-dsh plugin --profile <profile> add dsh-better-dsh
-```
-
-> 安装或升级后请**重启对应 profile**（Desktop 桌面端请完全退出后重新打开），只刷新网页不会重建客户端模块图。不要同时显式添加本插件与 `dsh-better-dsh`。
-
-## 常用设置
-
-在 Plugins 页的 `dsh-better-ask-user`（或 Better DSH 的「集成设置 → Questions」）中调整，**全部设置保存即生效，无需重载 profile**：
+在 Plugins → `dsh-better-ask-user`（或 Better DSH 集成设置 → Questions）调整，**保存即生效，无需重载 profile**：
 
 | 设置项 | 默认值 | 可选值与效果 |
 | --- | --- | --- |
-| **等待模式与时长**（`questionTimeoutSeconds`） | `120` 秒 | 限时等待（`1` 秒～`2,147,483` 秒，含快捷预设）或无期限等待（`-1`） |
-| **普通提问超时行为**（`timeoutBehavior`） | `native` | `native`（转挂起态，等你回来补答）或 `default`（超时后采用推荐默认项继续） |
-| **Goal 目标下超时行为**（`goalTimeoutBehavior`） | `native` | 独立控制运行长期目标时的超时策略，方便无人值守跑通长任务 |
-
-## 常见问题
+| `questionTimeoutSeconds` | `120` 秒 | 限时等待（`1`～`2,147,483` 秒，含 `30s/2m/5m/10m` 快捷档）或无期限等待（`-1`） |
+| `timeoutBehavior` | `native` | `native`（转挂起态，随时补答）或 `default`（超时后采用推荐默认项继续） |
+| `goalTimeoutBehavior` | `native` | 独立控制 Goal 长期目标下的超时策略，便于无人值守跑通长任务 |
 
 <details>
-<summary><strong>提问卡片没有出现怎么办？</strong></summary>
+<summary><strong>扩展接口与排查</strong></summary>
 
-1. 请先**完整重启 Desktop / profile**：仅刷新页面或热重载不会重建 DSH 客户端模块图。
-2. 打开 WebView 开发者工具，检查 `globalThis.__DSH_BOOT__.entries` 是否包含 `dsh-better-ask-user`；如果没有，说明客户端半边未加载，请检查插件安装日志并重启。
-3. 若客户端已加载但 PTC 嵌套提问在等待期间断连，超时转 pending 后会由 `userQuestions` 投影自动恢复可补答卡片。
+- **强制视觉模式与嵌入服务**：`dsh-better-ask-user/visual-mode`（`ctx.betterAskUser.requireVisualForPreset`）可按预设强制 HTML 原型；`betterAskUserEmbed` 支持外部面板内联复用。
+- **提问卡片未出现**：完整重启 Desktop / profile 并检查 `globalThis.__DSH_BOOT__.entries` 是否包含 `dsh-better-ask-user`；PTC 嵌套提问断连转 pending 后由 `userQuestions` 投影自动恢复。
 </details>
 
-## 开发
+<details>
+<summary><strong>开发与测试</strong></summary>
 
 ```sh
-npm install
-npm run build      # 构建宿主 ESM 与浏览器客户端 closure
-npm run typecheck  # 宿主 + 浏览器双 tsconfig 类型检查
-npm test           # pretest 自动构建并运行全量测试
+npm install && npm run typecheck && npm test   # pretest 自动构建宿主 ESM 与浏览器 closure
 ```
+</details>
 
 ## 许可
 
-[Apache License 2.0](LICENSE)。
+[Apache License 2.0](LICENSE) · 第三方声明见 [NOTICE](NOTICE)。

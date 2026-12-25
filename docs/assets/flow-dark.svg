@@ -3,42 +3,42 @@
   <desc id="desc">清晰区分普通提问的可配置超时策略与计划审批永不自动通过的安全底线。</desc>
   <defs>
     <filter id="cardShadow" x="-8%" y="-8%" width="116%" height="122%">
-      <feDropShadow dx="0" dy="6" stdDeviation="12" flood-color="rgba(0, 0, 0, 0.45)"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="12" flood-color="rgba(0, 0, 0, 0.36)"/>
     </filter>
     <filter id="softShadow" x="-6%" y="-6%" width="112%" height="118%">
-      <feDropShadow dx="0" dy="2" stdDeviation="5" flood-color="rgba(0, 0, 0, 0.45)"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="5" flood-color="rgba(0, 0, 0, 0.36)"/>
     </filter>
-    <marker id="arrowMuted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,2 L8,5 L1,8" fill="none" stroke="#52525B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
-    <marker id="arrowAccent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,2 L8,5 L1,8" fill="none" stroke="#38BDF8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
+    <marker id="arrowMuted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,2 L8,5 L1,8" fill="none" stroke="#4A4F5C" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
+    <marker id="arrowAccent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,2 L8,5 L1,8" fill="none" stroke="#7AAAFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
     <marker id="arrowGoal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,2 L8,5 L1,8" fill="none" stroke="#34D399" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
     <marker id="arrowSub" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,2 L8,5 L1,8" fill="none" stroke="#A78BFA" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
   </defs>
-  <rect x="0.5" y="0.5" width="1119" height="411" rx="20" fill="#09090B" stroke="#27272A" stroke-width="1"/>
-  <text x="56" y="44" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600" fill="#8E8E98" text-anchor="start" dominant-baseline="central" letter-spacing="1.4">SAFETY BOUNDARIES</text>
-  <text x="56" y="76" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="26" font-weight="700" fill="#FAFAFA" text-anchor="start" dominant-baseline="central" letter-spacing="-0.4">两类交互，两套清晰的等待边界</text>
-  <text x="56" y="108" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="14.5" font-weight="400" fill="#B4B4BE" text-anchor="start" dominant-baseline="central">日常提问可按需提速，关键计划审批永远留给人拍板</text>
-  <rect x="56" y="148" width="512" height="232" rx="16" fill="#111114" stroke="#27272A" stroke-width="1" filter="url(#softShadow)"/>
-  <rect x="78" y="170" width="36" height="36" rx="10" fill="#0B1F2E" stroke="#164E63" stroke-width="1"/>
-  <g transform="translate(87,179) scale(0.792)" fill="none" stroke="#38BDF8" color="#38BDF8" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></g>
-  <text x="128" y="182" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="16.5" font-weight="600" fill="#FAFAFA" text-anchor="start" dominant-baseline="central">普通提问</text>
-  <text x="128" y="202" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="400" fill="#8E8E98" text-anchor="start" dominant-baseline="central">ask_user_question</text>
-  <text x="78" y="240" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="13" font-weight="400" fill="#B4B4BE" text-anchor="start" dominant-baseline="central">限时（默认 120s）或无期限等待；正在输入时自动续期</text>
-  <rect x="78" y="268" width="226" height="90" rx="10" fill="#111114" stroke="#1F1F23" stroke-width="1"/>
-  <text x="94" y="294" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="13.5" font-weight="600" fill="#FAFAFA" text-anchor="start" dominant-baseline="central">原生挂起（默认）</text>
-  <text x="94" y="320" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="12" font-weight="400" fill="#B4B4BE" text-anchor="start" dominant-baseline="central">超时后转入 pending 卡片，</text>
-  <text x="94" y="340" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="12" font-weight="400" fill="#B4B4BE" text-anchor="start" dominant-baseline="central">随时回来补答，绝不代做决定</text>
-  <rect x="318" y="268" width="228" height="90" rx="10" fill="#111114" stroke="#1F1F23" stroke-width="1"/>
-  <text x="334" y="294" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="13.5" font-weight="600" fill="#FAFAFA" text-anchor="start" dominant-baseline="central">默认项继续（可选）</text>
-  <text x="334" y="320" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="12" font-weight="400" fill="#B4B4BE" text-anchor="start" dominant-baseline="central">普通会话与 Goal 目标可分别</text>
-  <text x="334" y="340" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="12" font-weight="400" fill="#B4B4BE" text-anchor="start" dominant-baseline="central">配置超时后采用推荐项推进</text>
-  <rect x="592" y="148" width="472" height="232" rx="16" fill="#111114" stroke="#14533F" stroke-width="1" filter="url(#softShadow)"/>
-  <rect x="614" y="170" width="36" height="36" rx="10" fill="#09231B" stroke="#14533F" stroke-width="1"/>
+  <rect x="0.5" y="0.5" width="1119" height="411" rx="20" fill="#111214" stroke="#2A2D34" stroke-width="1"/>
+  <text x="56" y="44" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600" fill="#878D9C" text-anchor="start" dominant-baseline="central" letter-spacing="1.4">SAFETY BOUNDARIES</text>
+  <text x="56" y="76" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="26" font-weight="700" fill="#ECEEF2" text-anchor="start" dominant-baseline="central" letter-spacing="-0.4">两类交互，两套清晰的等待边界</text>
+  <text x="56" y="108" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="14.5" font-weight="400" fill="#B0B5C2" text-anchor="start" dominant-baseline="central">日常提问可按需提速，关键计划审批永远留给人拍板</text>
+  <rect x="56" y="148" width="512" height="232" rx="16" fill="#17181B" stroke="#2A2D34" stroke-width="1" filter="url(#softShadow)"/>
+  <rect x="78" y="170" width="36" height="36" rx="10" fill="#152238" stroke="#284574" stroke-width="1"/>
+  <g transform="translate(87,179) scale(0.792)" fill="none" stroke="#7AAAFF" color="#7AAAFF" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></g>
+  <text x="128" y="182" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="16.5" font-weight="600" fill="#ECEEF2" text-anchor="start" dominant-baseline="central">普通提问</text>
+  <text x="128" y="202" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="400" fill="#878D9C" text-anchor="start" dominant-baseline="central">ask_user_question</text>
+  <text x="78" y="240" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="13" font-weight="400" fill="#B0B5C2" text-anchor="start" dominant-baseline="central">限时（默认 120s）或无期限等待；正在输入时自动续期</text>
+  <rect x="78" y="268" width="226" height="90" rx="10" fill="#17181B" stroke="#22252B" stroke-width="1"/>
+  <text x="94" y="294" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="13.5" font-weight="600" fill="#ECEEF2" text-anchor="start" dominant-baseline="central">原生挂起（默认）</text>
+  <text x="94" y="320" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="12" font-weight="400" fill="#B0B5C2" text-anchor="start" dominant-baseline="central">超时后转入 pending 卡片，</text>
+  <text x="94" y="340" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="12" font-weight="400" fill="#B0B5C2" text-anchor="start" dominant-baseline="central">随时回来补答，绝不代做决定</text>
+  <rect x="318" y="268" width="228" height="90" rx="10" fill="#17181B" stroke="#22252B" stroke-width="1"/>
+  <text x="334" y="294" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="13.5" font-weight="600" fill="#ECEEF2" text-anchor="start" dominant-baseline="central">默认项继续（可选）</text>
+  <text x="334" y="320" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="12" font-weight="400" fill="#B0B5C2" text-anchor="start" dominant-baseline="central">普通会话与 Goal 目标可分别</text>
+  <text x="334" y="340" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="12" font-weight="400" fill="#B0B5C2" text-anchor="start" dominant-baseline="central">配置超时后采用推荐项推进</text>
+  <rect x="592" y="148" width="472" height="232" rx="16" fill="#17181B" stroke="#175440" stroke-width="1" filter="url(#softShadow)"/>
+  <rect x="614" y="170" width="36" height="36" rx="10" fill="#0D261F" stroke="#175440" stroke-width="1"/>
   <g transform="translate(623,179) scale(0.792)" fill="none" stroke="#34D399" color="#34D399" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/><path d="M9.5 12l1.8 1.8 3.7-3.8"/></g>
-  <text x="664" y="182" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="16.5" font-weight="600" fill="#FAFAFA" text-anchor="start" dominant-baseline="central">计划审批</text>
-  <text x="664" y="202" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="400" fill="#8E8E98" text-anchor="start" dominant-baseline="central">plan-review / exit_plan_mode</text>
-  <rect x="614" y="232" width="428" height="66" rx="10" fill="#09231B" stroke="#14533F" stroke-width="1"/>
+  <text x="664" y="182" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="16.5" font-weight="600" fill="#ECEEF2" text-anchor="start" dominant-baseline="central">计划审批</text>
+  <text x="664" y="202" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="400" fill="#878D9C" text-anchor="start" dominant-baseline="central">plan-review / exit_plan_mode</text>
+  <rect x="614" y="232" width="428" height="66" rx="10" fill="#0D261F" stroke="#175440" stroke-width="1"/>
   <text x="634" y="256" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="14.5" font-weight="600" fill="#34D399" text-anchor="start" dominant-baseline="central">永远无限期等待人工决策，绝不自动批准</text>
-  <text x="634" y="280" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="12.5" font-weight="400" fill="#B4B4BE" text-anchor="start" dominant-baseline="central">不受普通超时秒数或默认选择策略影响</text>
-  <text x="614" y="326" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="13" font-weight="400" fill="#B4B4BE" text-anchor="start" dominant-baseline="central">• 在 PTC 模式下自动豁免 run_code 脚本超时</text>
-  <text x="614" y="352" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="13" font-weight="400" fill="#B4B4BE" text-anchor="start" dominant-baseline="central">• 主动取消、会话中断与插件卸载依然即时生效</text>
+  <text x="634" y="280" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="12.5" font-weight="400" fill="#B0B5C2" text-anchor="start" dominant-baseline="central">不受普通超时秒数或默认选择策略影响</text>
+  <text x="614" y="326" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="13" font-weight="400" fill="#B0B5C2" text-anchor="start" dominant-baseline="central">• 在 PTC 模式下自动豁免 run_code 脚本超时</text>
+  <text x="614" y="352" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="13" font-weight="400" fill="#B0B5C2" text-anchor="start" dominant-baseline="central">• 主动取消、会话中断与插件卸载依然即时生效</text>
 </svg>
