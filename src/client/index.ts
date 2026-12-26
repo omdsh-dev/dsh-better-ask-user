@@ -19,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { PendingInteractionPublisher } from '@deepseek-ai/dsh-client-ui-session/client'
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { FactoryComponentPropsOf, HostObservable, SlotComponent } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TypertClientEventListener } from '@deepseek-ai/dsh-typert-protocol'
 import type { AskUserQuestionItem, PendingUserQuestion, UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions/types'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
@@ -681,19 +681,27 @@ function createFallbackTranslate(): QuestionComposerProps['t'] {
   }) as QuestionComposerProps['t']
 }
 
+interface EmbeddedPanelInternalProps extends EmbeddedQuestionPanelProps {
+  overrideT?: QuestionComposerProps['t']
+}
+
 function createEmbeddedQuestionPanel(
   ctx: ClientContext,
   cards: QuestionCards,
-): BetterAskUserEmbedService['EmbeddedQuestionPanel'] {
+): {
+  EmbeddedQuestionPanel: BetterAskUserEmbedService['EmbeddedQuestionPanel']
+  EmbeddedFactoryPanel: SlotComponent<FactoryComponentPropsOf<'better-ask-user.embedded-panel'>>
+} {
   const fallbackT = createFallbackTranslate()
   const subscribeCards = (listener: () => void) => cards.subscribeCards(listener)
 
-  return function EmbeddedQuestionPanel({
+  function EmbeddedQuestionPanelInner({
     sessionId,
     onLetAiDecide,
     letAiDecideLabel,
     letAiDecideMessage,
-  }: EmbeddedQuestionPanelProps) {
+    overrideT,
+  }: EmbeddedPanelInternalProps) {
     const pending = useSyncExternalStore(
       subscribeCards,
       () => cards.getPendingForSession(sessionId),
@@ -713,12 +721,13 @@ function createEmbeddedQuestionPanel(
     const localeRevision = useSyncExternalStore(subscribeLocale, getLocaleRevision, NOOP_LOCALE_SNAPSHOT)
 
     const t = useMemo<QuestionComposerProps['t']>(() => {
+      if (overrideT !== undefined) return overrideT
       void localeRevision
       if (typeof localeService?.bind === 'function') {
         return localeService.bind(NS)
       }
       return fallbackT
-    }, [localeService, localeRevision])
+    }, [overrideT, localeService, localeRevision])
 
     const [progressByRequest, setProgressByRequest] = useState<Record<string, QuestionDraftProgress>>({})
     const useStore = useCallback<QuestionComposerProps['useStore']>(
@@ -775,6 +784,28 @@ function createEmbeddedQuestionPanel(
       letAiDecideMessage,
     } as QuestionComposerProps)
   }
+
+  function EmbeddedQuestionPanel(props: EmbeddedQuestionPanelProps) {
+    return createElement(EmbeddedQuestionPanelInner, props)
+  }
+
+  function EmbeddedFactoryPanel({
+    sessionId,
+    onLetAiDecide,
+    letAiDecideLabel,
+    letAiDecideMessage,
+    t,
+  }: FactoryComponentPropsOf<'better-ask-user.embedded-panel'>) {
+    return createElement(EmbeddedQuestionPanelInner, {
+      sessionId,
+      onLetAiDecide,
+      letAiDecideLabel,
+      letAiDecideMessage,
+      overrideT: t,
+    })
+  }
+
+  return { EmbeddedQuestionPanel, EmbeddedFactoryPanel }
 }
 
 export function apply(ctx: ClientContext): void {
@@ -807,7 +838,18 @@ export function apply(ctx: ClientContext): void {
     review: (sessionId, callId, record) => cards.review(sessionId, callId, record),
   } satisfies UserQuestionPanels)
   ctx.effect(() => disposePanels, 'ui-user-questions: answer panels')
-  const EmbeddedQuestionPanel = createEmbeddedQuestionPanel(ctx, cards)
+  const { EmbeddedQuestionPanel, EmbeddedFactoryPanel } = createEmbeddedQuestionPanel(ctx, cards)
+  if (typeof ctx.slots?.registerFactory === 'function') {
+    const disposeFactory = ctx.slots.registerFactory(
+      {
+        name: 'better-ask-user.embedded-panel',
+        scope: 'root',
+        locale: NS,
+      },
+      EmbeddedFactoryPanel,
+    )
+    ctx.effect(() => disposeFactory, 'better-ask-user: embedded panel factory')
+  }
   const disposeEmbed = ctx.reflect.provide('betterAskUserEmbed', {
     subscribe: (listener) => cards.subscribeCards(listener),
     getPending: (sessionId) => cards.getPendingForSession(sessionId),

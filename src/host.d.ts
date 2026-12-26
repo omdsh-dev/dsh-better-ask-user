@@ -5,6 +5,7 @@ import type { SettingsService } from './settings.js'
 import type { AskConfig } from './config.js'
 import type { ResolvedVisual, VisualLayout } from './visual.js'
 import type { BetterAskUserService, VisualModeOptions } from './visual-mode.js'
+import type { BetterAskUserStatus } from './types.js'
 import type { AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
 
 /** Additive wire payload forwarded by the host to this plugin's client. */
@@ -30,6 +31,11 @@ declare module '@deepseek-ai/dsh-user-questions' {
 }
 
 declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /** Emitted whenever betterAskUser visual presets or session/PTC scope filters change. */
+    'better-ask-user/scope-changed'(status: BetterAskUserStatus): void
+  }
+
   interface Context {
     settings: SettingsService & {
       configure(options: { auto: boolean }, fiber: Context['fiber']): () => void

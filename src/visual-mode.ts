@@ -1,5 +1,6 @@
 /**
- * Per-preset / per-agent forced visual Q&A mode registry and preset-scoped plugin.
+ * Per-preset / per-agent forced visual Q&A mode registry, TypertRemoteService,
+ * and preset-scoped plugin.
  *
  * Normal sessions stay completely unaffected unless they opt in via one of:
  * 1. Including `dsh-better-ask-user/visual-mode` in an agent preset's `config.plugins`.
@@ -9,7 +10,9 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { resolveVisualFile, type ResolvedVisual, type ResolveVisualOptions } from './visual.js'
+import type { BetterAskUserStatus } from './types.js'
 
 /** Configuration for forced visual HTML Q&A mode on a preset or agent. */
 export interface VisualModeOptions {
@@ -33,52 +36,24 @@ export interface PtcExemptionContext {
 /** Predicate deciding whether `ask_user_question` PTC deadline exemption applies for a run/call. */
 export type PtcScopeFilter = (context?: PtcExemptionContext) => boolean
 
-/** Public Cordis service exposed as `ctx.betterAskUser`. */
-export interface BetterAskUserService {
-  /**
-   * Require visual HTML prototype files (`visualPath`) for every session whose
-   * `session.header.agentPreset` matches `presetId`.
-   * @returns idempotent disposer.
-   */
+/** Structural contract shared by `BetterAskUserService` and standalone `VisualModeRegistry`. */
+export interface BetterAskUserServiceContract {
+  getStatus(): BetterAskUserStatus
   requireVisualForPreset(presetId: string, options?: VisualModeOptions): () => void
-  /**
-   * Require visual HTML prototype files (`visualPath`) for one specific live Agent.
-   * @returns idempotent disposer.
-   */
   requireVisualForAgent(agent: Agent, options?: VisualModeOptions): () => void
-  /**
-   * Require visual HTML prototype files (`visualPath`) for one specific Agent Cordis scope.
-   * Cleans up automatically when `agentCtx` disposes when `agentCtx.effect` is available.
-   * @returns idempotent disposer.
-   */
   requireVisualForScope(agentCtx: Context, options?: VisualModeOptions): () => void
-  /** Whether forced visual Q&A mode is active for the given Agent. */
   isVisualRequired(agent: Agent | undefined): boolean
-  /** Active visual mode options for the given Agent, or undefined when inactive. */
   getVisualMode(agent: Agent | undefined): VisualModeOptions | undefined
-  /**
-   * Set a dynamic runtime filter controlling which Agents receive the `dsh-better-ask-user`
-   * shadow tool. Pass `null` to restore default global `'all'` behavior.
-   * Existing live Agents are refreshed immediately without restarting DSH.
-   */
   setSessionScopeFilter(filter: SessionScopeFilter | null): void
-  /** Read the active session scope filter, or `null` when all Agents are in scope. */
   getSessionScopeFilter(): SessionScopeFilter | null
-  /** Whether the given Agent is currently in scope for `dsh-better-ask-user`. */
   isAgentInScope(agent: Agent | undefined): boolean
-  /**
-   * Optional dynamic predicate gating `ask_user_question`'s PTC deadline exemption
-   * (in addition to `betterPtc`'s own global scope filter). Pass `null` to defer fully to `betterPtc`.
-   */
   setPtcScopeFilter(filter: PtcScopeFilter | null): void
-  /** Read the active PTC scope filter for `ask_user_question`, or `null`. */
   getPtcScopeFilter(): PtcScopeFilter | null
-  /** Evaluate whether `ask_user_question` PTC exemption is allowed under this service's PTC filter. */
   shouldExemptPtc(context?: PtcExemptionContext): boolean
-  /** Force immediate re-evaluation of scope and visual registrations for all live Agents. */
   refreshAgents(): void
-  /** Resolve and safely read a local HTML prototype file using the plugin's security rules. */
   resolveVisual(visualPath: string, options?: ResolveVisualOptions | string): Promise<ResolvedVisual>
+  onChange(listener: () => void): () => void
+  dispose(): void
 }
 
 /** Read-only subset consumed by `createBetterAskTool`. */
@@ -183,8 +158,8 @@ export function enhanceDescriptionForVisualMode(baseDescription: string, options
   return `${baseDescription}${VISUAL_MODE_DESCRIPTION_APPEND}${hint}`
 }
 
-/** Host registry powering `ctx.betterAskUser`. */
-export class VisualModeRegistry implements BetterAskUserService {
+/** Standalone registry for minimal non-Cordis test doubles and backing state of `BetterAskUserService`. */
+export class VisualModeRegistry implements BetterAskUserServiceContract {
   readonly #rootCtx: Context
   readonly #presets = new Map<string, VisualModeOptions>()
   readonly #agents = new WeakMap<object, VisualModeOptions>()
@@ -208,6 +183,14 @@ export class VisualModeRegistry implements BetterAskUserService {
 
   #notify(): void {
     for (const listener of [...this.#changeListeners]) listener()
+  }
+
+  getStatus(): BetterAskUserStatus {
+    return {
+      presets: [...this.#presets.keys()],
+      hasSessionScopeFilter: this.#sessionScopeFilter !== null,
+      hasPtcScopeFilter: this.#ptcScopeFilter !== null,
+    }
   }
 
   setSessionScopeFilter(filter: SessionScopeFilter | null): void {
@@ -318,6 +301,113 @@ export class VisualModeRegistry implements BetterAskUserService {
     this.#changeListeners.clear()
     this.#sessionScopeFilter = null
     this.#ptcScopeFilter = null
+  }
+}
+
+/**
+ * Official Cordis + TypertRemoteService powering `ctx.betterAskUser`.
+ * Mounted via `ctx.plugin(BetterAskUserService)`.
+ */
+export class BetterAskUserService extends TypertRemoteService implements BetterAskUserServiceContract {
+  private readonly registry: VisualModeRegistry
+
+  constructor(ctx: Context) {
+    super(ctx, 'betterAskUser', { namespace: 'betterAskUser' })
+    this.registry = new VisualModeRegistry(ctx)
+    ctx.effect(() => () => { this.registry.dispose() }, 'dsh-better-ask-user: service')
+  }
+
+  private emitScopeChanged(): void {
+    const status = this.registry.getStatus()
+    if (typeof this.ctx.emit === 'function') {
+      this.ctx.emit('better-ask-user/scope-changed', status)
+    }
+  }
+
+  onChange(listener: () => void): () => void {
+    return this.registry.onChange(listener)
+  }
+
+  /** Read active visual-required preset ids and session/PTC scope filter status. */
+  @Remote
+  getStatus(): BetterAskUserStatus {
+    return this.registry.getStatus()
+  }
+
+  setSessionScopeFilter(filter: SessionScopeFilter | null): void {
+    this.registry.setSessionScopeFilter(filter)
+    this.emitScopeChanged()
+  }
+
+  getSessionScopeFilter(): SessionScopeFilter | null {
+    return this.registry.getSessionScopeFilter()
+  }
+
+  isAgentInScope(agent: Agent | undefined): boolean {
+    return this.registry.isAgentInScope(agent)
+  }
+
+  setPtcScopeFilter(filter: PtcScopeFilter | null): void {
+    this.registry.setPtcScopeFilter(filter)
+    this.emitScopeChanged()
+  }
+
+  getPtcScopeFilter(): PtcScopeFilter | null {
+    return this.registry.getPtcScopeFilter()
+  }
+
+  shouldExemptPtc(context?: PtcExemptionContext): boolean {
+    return this.registry.shouldExemptPtc(context)
+  }
+
+  refreshAgents(): void {
+    this.registry.refreshAgents()
+    this.emitScopeChanged()
+  }
+
+  requireVisualForPreset(presetId: string, options: VisualModeOptions = {}): () => void {
+    const dispose = this.registry.requireVisualForPreset(presetId, options)
+    this.emitScopeChanged()
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      dispose()
+      this.emitScopeChanged()
+    }
+  }
+
+  requireVisualForAgent(agent: Agent, options: VisualModeOptions = {}): () => void {
+    return this.registry.requireVisualForAgent(agent, options)
+  }
+
+  requireVisualForScope(agentCtx: Context, options: VisualModeOptions = {}): () => void {
+    return this.registry.requireVisualForScope(agentCtx, options)
+  }
+
+  getVisualMode(agent: Agent | undefined): VisualModeOptions | undefined {
+    return this.registry.getVisualMode(agent)
+  }
+
+  isVisualRequired(agent: Agent | undefined): boolean {
+    return this.registry.isVisualRequired(agent)
+  }
+
+  /**
+   * Resolve and safely read a local HTML prototype file using the plugin's security rules.
+   * Owner-gated when invoked over Typert Remote; trusted in-process calls are always permitted.
+   */
+  @Remote
+  resolveVisual(visualPath: string, options?: ResolveVisualOptions | string): Promise<ResolvedVisual> {
+    const invocation = this.ctx.invocation
+    if (invocation !== undefined && invocation.peer.principal.kind !== 'owner') {
+      throw new RemoteError('better-ask-user/forbidden', 'Only the host owner may resolve visual files remotely', {})
+    }
+    return this.registry.resolveVisual(visualPath, options)
+  }
+
+  dispose(): void {
+    this.registry.dispose()
   }
 }
 

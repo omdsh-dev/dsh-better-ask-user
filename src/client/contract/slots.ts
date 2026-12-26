@@ -22,6 +22,15 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     /** Actions for the exact plan under review; approval remains with the question composer. */
     'conversation.plan-review.actions': { kind: 'list'; scope: 'session'; owner: { review: PlanReview; requestKey: PendingQuestion['key'] } }
   }
+
+  interface SlotFactoryMap {
+    /** Reusable inline embedded question/visual prototype panel, renderable via `renderFactorySlot('better-ask-user.embedded-panel', props)`. */
+    'better-ask-user.embedded-panel': {
+      scope: 'root'
+      props: EmbeddedQuestionPanelProps
+      locale: 'question'
+    }
+  }
 }
 
 /** One structured answer batch covering every question of the request. */
