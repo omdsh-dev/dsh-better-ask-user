@@ -21,7 +21,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { PendingInteractionPublisher } from '@deepseek-ai/dsh-client-ui-session/client'
 import type { FactoryComponentPropsOf, HostObservable, SlotComponent } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TypertClientEventListener } from '@deepseek-ai/dsh-typert-protocol'
-import type { AskUserQuestionItem, PendingUserQuestion, UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions/types'
+import type { AskUserQuestionItem, PendingUserQuestion, QuestionTimeoutId, UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions/types'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { UserQuestionPanels, UserQuestionRecord } from '@deepseek-ai/dsh-client-ui-tool/client'
@@ -93,7 +93,7 @@ type ClientQuestionNext = Parameters<QuestionListener>[1]
 type ClientQuestionAnswer = Awaited<ReturnType<QuestionListener>>
 
 /** Required services: Agent scopes, Remote Events, Session UI, Slot registry, conversation nodes, and copy. */
-export const inject = ['sessions', 'remote', 'remote.userQuestions', 'uiSession', 'slots', 'locale', 'uiConversation']
+export const inject = ['sessions', 'remote', 'remote:userQuestions', 'uiSession', 'slots', 'locale', 'uiConversation']
 
 /** One card and the composer seat it moves in and out of. */
 interface QuestionCard {
@@ -406,6 +406,64 @@ function createClientScopeController(
   }
 }
 
+/** Observe a blocking Host deadline without claiming the wait or settling the answer locally. */
+async function watchTimeout(ctx: ClientContext, pending: PendingQuestion, id: QuestionTimeoutId, signal: AbortSignal): Promise<void> {
+  const userQuestions = ctx.remote.userQuestions as {
+    watchTimeout?: (sessionId: SessionId, id: QuestionTimeoutId, signal: AbortSignal) => AsyncIterable<{ remainingMs: number } | { held: true }>
+    holdTimeout?: (sessionId: SessionId, id: QuestionTimeoutId) => Promise<{ ok: boolean; value?: boolean }>
+  }
+  if (typeof userQuestions.watchTimeout !== 'function') return
+  const { sessionId } = pending
+  let holding = false
+  const release = (): void => { holding = false }
+  let confirmHold: (() => void) | undefined
+  const hold = (): void => {
+    if (holding || signal.aborted || typeof userQuestions.holdTimeout !== 'function') return
+    holding = true
+    void userQuestions.holdTimeout(sessionId, id).then((result: { ok: boolean; value?: boolean }) => {
+      release()
+      if (result.ok && result.value) confirmHold?.()
+    }, release)
+  }
+
+  const visible = (): boolean => (ctx.sessions.list.getSnapshot().byId[sessionId]?.retainedBy.mainView ?? 0) > 0
+  let wasVisible = visible()
+  const unsubscribe = ctx.sessions.list.subscribe(() => {
+    const active = visible()
+    if (active && !wasVisible) hold()
+    wasVisible = active
+  })
+
+  let timer: ReturnType<typeof setInterval> | undefined
+  try {
+    for await (const frame of userQuestions.watchTimeout(sessionId, id, signal)) {
+      if ('held' in frame || signal.aborted) return
+      const deadline = Date.now() + frame.remainingMs
+      const tick = (): void => {
+        const remainingMs = Math.max(0, deadline - Date.now())
+        if (remainingMs === 0) clearInterval(timer)
+        pending.setAutoReject({ remainingMs, hold })
+      }
+      clearInterval(timer)
+      timer = setInterval(tick, 1000)
+      tick()
+    }
+  } catch (error) {
+    if (signal.aborted) return
+    const logger = (ctx as { get?: (name: string) => unknown }).get?.('logger') as
+      { warn?: (message: string, ...args: unknown[]) => void } | undefined
+    logger?.warn?.('question countdown stream failed: %s', error)
+    const ended = Promise.withResolvers<void>()
+    confirmHold = ended.resolve
+    signal.addEventListener('abort', () => { ended.resolve() }, { once: true })
+    await ended.promise
+  } finally {
+    clearInterval(timer)
+    unsubscribe()
+    pending.setAutoReject(undefined)
+  }
+}
+
 /** Present one forwarded request through its card until the waterfall settles. */
 async function answerQuestion(
   ctx: ClientContext,
@@ -450,8 +508,11 @@ async function answerQuestion(
     card.pending.configure({})
   }
   const claimLifetime = new AbortController()
-  const claimSignal = request.signal === undefined ? claimLifetime.signal
-    : AbortSignal.any([claimLifetime.signal, request.signal])
+  const fiberSignal = (ctx as { fiber?: { signal?: AbortSignal } }).fiber?.signal
+  const claimSignals: AbortSignal[] = [claimLifetime.signal]
+  if (request.signal !== undefined) claimSignals.push(request.signal)
+  if (fiberSignal !== undefined) claimSignals.push(fiberSignal)
+  const claimSignal = claimSignals.length === 1 ? claimLifetime.signal : AbortSignal.any(claimSignals)
   let claim: ReturnType<typeof ctx.remote.userQuestions.attachWait> | undefined
   let claimEnded: Promise<never> | undefined
   let delegateRequest: (() => void) | undefined
@@ -466,6 +527,9 @@ async function answerQuestion(
       }
     }, 'ui-user-questions: foreground claim')
     : undefined
+  const observation = request.timeout === undefined
+    ? undefined
+    : watchTimeout(ctx, card.pending, request.timeout.id, claimSignal)
   const completed = Promise.withResolvers<void>()
   const finishRequest = card.trackRequest(completed.promise)
   try {
@@ -492,14 +556,17 @@ async function answerQuestion(
       return await (claimEnded === undefined ? waterfall.result : Promise.race([waterfall.result, claimEnded]))
     } catch (error) {
       if (waterfall.isDelegation(error)) {
+        if (observation !== undefined) claimLifetime.abort()
         await releaseClaim?.()
         return await next()
       }
       throw error
     }
   } finally {
-    if (releaseClaim === undefined) claimLifetime.abort()
-    else if (claimEnded === undefined) await releaseClaim()
+    if (releaseClaim === undefined) {
+      claimLifetime.abort()
+      if (observation !== undefined) await observation
+    } else if (claimEnded === undefined) await releaseClaim()
     else {
       // The Host closes the claim after accepting the waterfall outcome.
       // A local return precedes transmission and cannot release that claim.

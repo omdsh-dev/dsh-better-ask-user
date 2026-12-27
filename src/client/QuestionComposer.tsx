@@ -533,7 +533,12 @@ function QuestionFlow({
       <section
         ref={answerSurface}
         className={clsx(css.card, minimized && css.cardMinimized, embedded && css.cardEmbedded)}
-        onFocusCapture={focusAnswerSurface}
+        onMouseMove={card?.autoReject?.hold}
+        onFocusCapture={(event) => {
+          card?.autoReject?.hold()
+          focusAnswerSurface(event)
+        }}
+        onKeyDownCapture={card?.autoReject?.hold}
         onBlurCapture={blurAnswerSurface}
         aria-labelledby={questionId}
         aria-busy={busy !== null}

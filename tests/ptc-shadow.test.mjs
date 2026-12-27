@@ -55,8 +55,9 @@ test('a PTC root binds the better shadow instead of the hidden official row', { 
 
   const created = Promise.withResolvers()
   ctx.on('agent/created', () => { created.resolve() })
-  const unregister = ctx.agents.register(agent)
+  const unregister = ctx.agents.enter(agent)
   t.after(() => unregister())
+  await ctx.agents.announce(agent)
   await created.promise
 
   // The PTC root really hides the official row from name lookups; the unscoped

@@ -11,8 +11,21 @@ export function QuestionWaitBar({ card, t, busy, onTakeTime }: {
   onTakeTime: () => void
 }) {
   const countdown = card?.countdown
+  const autoReject = card?.autoReject
   const initialWindow = useRef(countdown?.remainingMs)
-  if (card === undefined || (countdown === undefined && card.state !== 'continued')) return null
+  if (card === undefined || (countdown === undefined && autoReject === undefined && card.state !== 'continued')) return null
+  if (countdown === undefined && autoReject !== undefined && card.state !== 'continued') {
+    const rejectSeconds = Math.max(0, Math.ceil(autoReject.remainingMs / 1000))
+    const rejectStatus = t('wait.rejectCountdown', { seconds: rejectSeconds })
+    return (
+      <div className={css.bar} data-question-wait data-wait-state="counting">
+        <div className={css.status} aria-atomic="true">
+          <span className={css.time} aria-label={rejectStatus}>{rejectStatus}</span>
+        </div>
+        <button type="button" className={css.takeTime} disabled={busy} onClick={autoReject.hold}>{t('wait.takeTime')}</button>
+      </div>
+    )
+  }
   const continued = card.state === 'continued'
   const held = card.waitState === 'waiting' || card.waitState === 'editing'
   const running = !held && !continued && countdown?.running === true

@@ -39,7 +39,17 @@ export interface CreateBetterAskToolOptions {
   visualOptions?: Omit<ResolveVisualOptions, 'cwd'>
 }
 
-function questionRequest(questions: ModelQuestion[], exec: ToolRunContext): AskUserQuestionRequest {
+type BaseQuestionRequest = Pick<AskUserQuestionRequest, 'questions' | 'agent' | 'signal'>
+
+type BetterTimedQuestionRequest = Parameters<Context['userQuestions']['askTimed']>[0] & {
+  better?: {
+    waitMs: number
+    timeoutMode: AskConfig['timeoutBehavior']
+    defaultAnswer?: AskUserQuestionAnswer & { autoSelected?: boolean; warning?: string }
+  }
+}
+
+function questionRequest(questions: ModelQuestion[], exec: ToolRunContext): BaseQuestionRequest {
   return {
     questions: questions.map(question => ({
       id: question.id,
@@ -61,7 +71,7 @@ async function visualQuestionRequest(
   questions: ModelQuestion[],
   exec: ToolRunContext,
   visualOptions?: Omit<ResolveVisualOptions, 'cwd'>,
-): Promise<AskUserQuestionRequest> {
+): Promise<BaseQuestionRequest> {
   const cwd = resolveSessionCwd(ctx, exec.agent)
   const resolveOpts: ResolveVisualOptions = { ...visualOptions, cwd }
 
@@ -279,7 +289,7 @@ export function createBetterAskTool(
     if (exec.agent === undefined) throw new Error('timed questions require a live agent')
 
     const waitMs = seconds * 1000
-    const request: Parameters<Context['userQuestions']['askTimed']>[0] = {
+    const request: BetterTimedQuestionRequest = {
       ...questions,
       agent: exec.agent,
       better: {

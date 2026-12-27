@@ -358,3 +358,101 @@ test('external betterAskScope provider and appCenterAskInterceptor.shouldUseBett
     assert.deepEqual(await handled, { answers: [{ id: 'q', selected: ['B'] }] })
   } finally { await h2.close() }
 })
+
+test('request.timeout wires watchTimeout autoReject countdown and holdTimeout on interaction', async () => {
+  const disposers = []
+  const seats = new Map()
+  let listener
+  const watchCalls = []
+  const holdCalls = []
+  let pushFrame
+  let finishWatch
+  const listSubscribers = new Set()
+  let mainViewCount = 0
+  const ctx = {
+    effect(start) {
+      const stop = start()
+      disposers.push(stop)
+      return stop
+    },
+    locale: { register: () => () => {} },
+    slots: { inject: () => () => {}, register: () => () => {} },
+    uiConversation: { events: { register() {} } },
+    reflect: { provide: () => () => {} },
+    uiSession: { registerPendingInteraction: () => pending => {
+      seats.set(pending.key, pending)
+      return () => seats.delete(pending.key)
+    } },
+    sessions: {
+      scopeOf: () => sessionId,
+      list: {
+        getSnapshot: () => ({ byId: { [sessionId]: { id: sessionId, retainedBy: { mainView: mainViewCount } } } }),
+        subscribe(fn) { listSubscribers.add(fn); return () => listSubscribers.delete(fn) },
+      },
+      binding: () => ({ session: { projections: { faceOf: () => ({ getSnapshot: () => ({ active: [], settled: [] }), subscribe: () => () => {} }) } } }),
+    },
+    remote: {
+      $on(name, handler) { assert.equal(name, 'user-questions/request'); listener = handler },
+      userQuestions: {
+        answer: async () => ({ ok: true, value: true }),
+        watchTimeout(sid, id, signal) {
+          watchCalls.push({ sid, id })
+          const queue = []
+          let waiting
+          pushFrame = (frame) => {
+            if (waiting) { const resolve = waiting; waiting = undefined; resolve({ done: false, value: frame }) }
+            else queue.push({ done: false, value: frame })
+          }
+          finishWatch = () => {
+            if (waiting) { const resolve = waiting; waiting = undefined; resolve({ done: true }) }
+            else queue.push({ done: true })
+          }
+          signal.addEventListener('abort', finishWatch, { once: true })
+          return {
+            [Symbol.asyncIterator]() { return this },
+            next() {
+              if (queue.length > 0) return Promise.resolve(queue.shift())
+              return new Promise(resolve => { waiting = resolve })
+            },
+          }
+        },
+        async holdTimeout(sid, id) {
+          holdCalls.push({ sid, id })
+          pushFrame?.({ held: true })
+          return { ok: true, value: true }
+        },
+      },
+    },
+  }
+  apply(ctx)
+  try {
+    const requestPromise = listener.call(
+      {},
+      { questions, timeout: { id: 'timeout-1' } },
+      () => assert.fail('client should handle request'),
+    )
+    await Promise.resolve()
+    const pending = [...seats.values()][0]
+    assert.ok(pending)
+    assert.deepEqual(watchCalls, [{ sid: sessionId, id: 'timeout-1' }])
+    pushFrame({ remainingMs: 12000 })
+    await Promise.resolve()
+    await Promise.resolve()
+    const autoReject = pending.snapshot().autoReject
+    assert.ok(autoReject, 'watchTimeout frame populates autoReject countdown')
+    assert.ok(autoReject.remainingMs > 0 && autoReject.remainingMs <= 12000)
+
+    // Interacting calls holdTimeout and clears autoReject once { held: true } arrives
+    autoReject.hold()
+    await Promise.resolve()
+    await Promise.resolve()
+    assert.deepEqual(holdCalls, [{ sid: sessionId, id: 'timeout-1' }])
+    assert.equal(pending.snapshot().autoReject, undefined)
+
+    await pending.answer({ answers: [{ id: 'q', selected: ['A'] }] })
+    assert.deepEqual(await requestPromise, { answers: [{ id: 'q', selected: ['A'] }] })
+  } finally {
+    finishWatch?.()
+    for (const dispose of disposers.reverse()) await dispose?.()
+  }
+})

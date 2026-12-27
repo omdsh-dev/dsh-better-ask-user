@@ -2,11 +2,9 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsService } from './settings.js'
-import type { AskConfig } from './config.js'
 import type { ResolvedVisual, VisualLayout } from './visual.js'
 import type { BetterAskUserService, VisualModeOptions } from './visual-mode.js'
 import type { BetterAskUserStatus } from './types.js'
-import type { AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
 
 /** Additive wire payload forwarded by the host to this plugin's client. */
 declare module '@deepseek-ai/dsh-user-questions' {
@@ -19,14 +17,6 @@ declare module '@deepseek-ai/dsh-user-questions' {
     visualPath?: string
     visualLayout?: VisualLayout
     visual?: ResolvedVisual
-  }
-
-  interface AskUserQuestionRequest {
-    better?: {
-      waitMs: number
-      timeoutMode: AskConfig['timeoutBehavior']
-      defaultAnswer?: AskUserQuestionAnswer & { autoSelected?: boolean; warning?: string }
-    }
   }
 }
 

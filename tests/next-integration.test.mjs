@@ -33,9 +33,10 @@ async function runtime(t) {
   agent.ctx = scope.ctx
   const created = Promise.withResolvers()
   ctx.on('agent/created', () => { created.resolve() })
-  const unregister = ctx.agents.register(agent)
+  const unregister = ctx.agents.enter(agent)
   t.after(() => scope.dispose())
   t.after(() => unregister())
+  await ctx.agents.announce(agent)
   await created.promise
   const { ToolStep } = await hostFile('dsh-tools/lib/pipeline.js')
   return { ctx, agent, config, ToolStep }
